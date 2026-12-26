@@ -1,4 +1,4 @@
-import { createEnemy, type Enemy, type EnemyType } from '../entities/enemy.ts';
+import { createEnemy, type EliteModifier, type Enemy, type EnemyType } from '../entities/enemy.ts';
 import { clamp, randRange, WORLD_HALF_SIZE } from '../engine/math.ts';
 
 export class WaveSpawner {
@@ -12,6 +12,22 @@ export class WaveSpawner {
     this.bossCount = 0;
   }
 
+  public spawnBossNow(
+    playerX: number,
+    playerY: number,
+    enemies: Enemy[],
+    viewW: number,
+    viewH: number,
+    onBossSpawn: (boss: Enemy) => void,
+    forcedTier?: number,
+  ): void {
+    this.bossCount = forcedTier ?? this.bossCount + 1;
+    const pos = this.pickSpawnPoint(playerX, playerY, viewW, viewH, 10);
+    const boss = createEnemy('boss', pos.x, pos.y, 1, this.bossCount);
+    enemies.push(boss);
+    onBossSpawn(boss);
+  }
+
   public update(
     elapsedSec: number,
     dt: number,
@@ -20,47 +36,60 @@ export class WaveSpawner {
     enemies: Enemy[],
     viewW: number,
     viewH: number,
+    infiniteMode: boolean,
+    corruptionLevel: number,
     onBossSpawn: (boss: Enemy) => void,
   ): void {
-    // Guaranteed boss every 60 seconds
     if (elapsedSec >= this.nextBossTime) {
       this.nextBossTime += 60;
-      this.bossCount += 1;
-      const pos = this.pickSpawnPoint(playerX, playerY, viewW, viewH, 40);
-      const boss = createEnemy('boss', pos.x, pos.y, 1, this.bossCount);
-      enemies.push(boss);
-      onBossSpawn(boss);
+      this.spawnBossNow(playerX, playerY, enemies, viewW, viewH, onBossSpawn);
     }
 
-    const maxEnemies = Math.min(92, 22 + Math.floor(elapsedSec * 0.6));
+    const maxEnemies = Math.min(115, 24 + Math.floor(elapsedSec * 0.65) + corruptionLevel * 8);
     if (enemies.length >= maxEnemies) return;
 
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
 
-    // Responsive early game pace so action and level-ups happen quickly
-    const baseInterval = Math.max(0.42, 1.38 - elapsedSec * 0.0085);
+    const baseInterval = Math.max(0.36, 1.34 - elapsedSec * 0.0085 - corruptionLevel * 0.04);
     this.spawnTimer = baseInterval;
 
-    const difficulty = 1 + elapsedSec / 75;
+    const difficulty = (1 + elapsedSec / 72) * (1 + corruptionLevel * 0.22);
     const packSize = elapsedSec < 15 ? 2 : elapsedSec < 45 ? 3 : elapsedSec < 95 ? 4 : 5;
 
     for (let i = 0; i < packSize; i++) {
       if (enemies.length >= maxEnemies) break;
       const type = this.rollEnemyType(elapsedSec);
+      const elite = this.rollEliteModifier(elapsedSec, infiniteMode, corruptionLevel);
       const pos = this.pickSpawnPoint(playerX, playerY, viewW, viewH, 0);
-      enemies.push(createEnemy(type, pos.x, pos.y, difficulty));
+      enemies.push(createEnemy(type, pos.x, pos.y, difficulty, 1, elite));
     }
+  }
+
+  private rollEliteModifier(
+    elapsedSec: number,
+    infiniteMode: boolean,
+    corruptionLevel: number,
+  ): EliteModifier {
+    let chance = 0;
+    if (infiniteMode) {
+      chance = Math.min(0.72, 0.28 + corruptionLevel * 0.09);
+    } else if (elapsedSec > 85) {
+      chance = 0.08;
+    } else {
+      return 'none';
+    }
+    if (Math.random() > chance) return 'none';
+    const roll = Math.random();
+    if (roll < 0.34) return 'vampiric';
+    if (roll < 0.68) return 'explosive';
+    return 'swift';
   }
 
   private rollEnemyType(elapsedSec: number): EnemyType {
     const r = Math.random();
-    if (elapsedSec < 10) {
-      return 'swarmer';
-    }
-    if (elapsedSec < 22) {
-      return r < 0.78 ? 'swarmer' : 'splitter';
-    }
+    if (elapsedSec < 10) return 'swarmer';
+    if (elapsedSec < 22) return r < 0.78 ? 'swarmer' : 'splitter';
     if (elapsedSec < 38) {
       if (r < 0.56) return 'swarmer';
       if (r < 0.78) return 'splitter';

@@ -12,7 +12,6 @@ function bootstrap(): void {
     throw new Error('Missing #game-canvas element');
   }
 
-  // Prevent unintended pinch/double-tap zoom or pull-to-refresh inside standalone mobile webviews
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
   document.addEventListener('contextmenu', (e) => {
     if (e.target === canvas) e.preventDefault();
@@ -30,20 +29,40 @@ function bootstrap(): void {
     onPlay: () => engine.startRun(),
     onResume: () => engine.resume(),
     onQuitToMenu: () => engine.returnToMenu(),
+    onEnterInfinite: () => engine.enterInfiniteMode(),
+    onClaimVictory: () => engine.claimVictoryAndExit(),
     onSelectUpgrade: (id) => engine.selectUpgrade(id),
     onBuyPermanentUpgrade: (id) => {
       sound.unlock();
       const bought = storage.buyUpgrade(id);
-      if (bought) {
-        sound.playBuyUpgrade();
-      }
+      if (bought) sound.playBuyUpgrade();
       return bought;
+    },
+    onSelectOrBuyShip: (id) => {
+      sound.unlock();
+      const res = storage.selectOrBuyShip(id);
+      if (res.bought) sound.playEvolution();
+      else if (res.changed) sound.playUiClick();
+      return res;
+    },
+    onAscend: () => {
+      sound.unlock();
+      const ok = storage.ascend();
+      if (ok) {
+        sound.playEvolution();
+        hud.showToast('ASCENSÃO CONCLUÍDA!');
+      }
+      return ok;
     },
   });
 
   engine = new GameEngine(viewport, storage, sound, {
     onStateChange: (state, context) => {
-      hud.setVisible(state === 'PLAYING' || state === 'LEVEL_UP' || state === 'PAUSED');
+      const showHud = state === 'PLAYING' || state === 'LEVEL_UP' || state === 'PAUSED';
+      hud.setVisible(showHud, state === 'PLAYING');
+      if (state === 'MENU' || state === 'GAME_OVER' || state === 'VICTORY') {
+        hud.hideBossIntro();
+      }
       overlays.syncState(state, {
         reason: context?.reason,
         build: state === 'PAUSED' ? engine.getBuildSummary() : undefined,
@@ -51,9 +70,11 @@ function bootstrap(): void {
     },
     onHudUpdate: (snapshot) => hud.update(snapshot),
     onToast: (message) => hud.showToast(message),
+    onBossIntro: (info) => hud.showBossIntro(info),
     onOpenUpgradePicker: (options, source, ranks) => {
       overlays.showUpgradePicker(options, source, ranks);
     },
+    onVictory: (summary) => overlays.showVictory(summary),
     onGameOver: (summary) => overlays.showGameOver(summary),
     onMuteChanged: (muted) => hud.setMuted(muted),
   });
@@ -74,8 +95,15 @@ function bootstrap(): void {
     }
   });
 
-  // Ensure initial menu view matches stored state
-  hud.setVisible(false);
+  // Instant thumb Dash button response
+  document.getElementById('btn-dash')?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sound.unlock();
+    engine.triggerDash();
+  });
+
+  hud.setVisible(false, false);
   overlays.syncState('MENU');
 }
 

@@ -1,4 +1,79 @@
-export type PermanentUpgradeId = 'maxHp' | 'damage' | 'speed' | 'xpGain';
+export type PermanentUpgradeId =
+  | 'maxHp'
+  | 'damage'
+  | 'speed'
+  | 'xpGain'
+  | 'dashCooldown';
+
+export type ShipId = 'vanguard' | 'specter' | 'titan';
+
+export interface ShipDef {
+  id: ShipId;
+  name: string;
+  tagline: string;
+  unlockCost: number;
+  startingWeapon: 'multishot' | 'lightning' | 'orbitals';
+  hpBonus: number;
+  damageMult: number;
+  speedMult: number;
+  xpMult: number;
+  critBonus: number;
+  dashCooldownMult: number;
+  startsWithShield: boolean;
+  areaMult: number;
+  passiveText: string;
+}
+
+export const SHIP_DEFS: ShipDef[] = [
+  {
+    id: 'vanguard',
+    name: 'Vanguard',
+    tagline: 'Prisma Múltiplo',
+    unlockCost: 0,
+    startingWeapon: 'multishot',
+    hpBonus: 0,
+    damageMult: 1.1,
+    speedMult: 1.0,
+    xpMult: 1.1,
+    critBonus: 0,
+    dashCooldownMult: 1.0,
+    startsWithShield: false,
+    areaMult: 1.0,
+    passiveText: '+10% Dano · +10% XP',
+  },
+  {
+    id: 'specter',
+    name: 'Specter',
+    tagline: 'Raio em Cadeia',
+    unlockCost: 65,
+    startingWeapon: 'lightning',
+    hpBonus: -10,
+    damageMult: 1.04,
+    speedMult: 1.14,
+    xpMult: 1.0,
+    critBonus: 0.15,
+    dashCooldownMult: 0.8,
+    startsWithShield: false,
+    areaMult: 1.0,
+    passiveText: '+15% Crít · +14% Vel · -20% Dash',
+  },
+  {
+    id: 'titan',
+    name: 'Titan',
+    tagline: 'Lâminas + Escudo',
+    unlockCost: 90,
+    startingWeapon: 'orbitals',
+    hpBonus: 35,
+    damageMult: 1.05,
+    speedMult: 0.96,
+    xpMult: 1.0,
+    critBonus: 0,
+    dashCooldownMult: 1.0,
+    startsWithShield: true,
+    areaMult: 1.2,
+    passiveText: '+35 HP · Escudo · +20% Área',
+  },
+];
 
 export interface MetaSaveData {
   fragments: number;
@@ -7,6 +82,10 @@ export interface MetaSaveData {
   bestKills: number;
   muted: boolean;
   permanentUpgrades: Record<PermanentUpgradeId, number>;
+  selectedShip: ShipId;
+  unlockedShips: ShipId[];
+  ascensionLevel: number;
+  bossesDefeated: number;
 }
 
 export interface PermanentUpgradeDef {
@@ -17,36 +96,45 @@ export interface PermanentUpgradeDef {
   maxLevel: number;
 }
 
-export const PERMANENT_UPGRADE_COSTS = [10, 22, 38, 58, 85, 120, 165, 220];
+export const PERMANENT_UPGRADE_COSTS = [
+  10, 22, 38, 58, 85, 120, 165, 220, 290, 380,
+];
 
 export const PERMANENT_UPGRADES: PermanentUpgradeDef[] = [
   {
     id: 'maxHp',
     name: 'Vida Máxima',
     unitLabel: '+20 HP',
-    perLevelDesc: 'Aumenta a resistência inicial',
-    maxLevel: 8,
+    perLevelDesc: 'Resistência inicial do casco',
+    maxLevel: 10,
   },
   {
     id: 'damage',
     name: 'Dano Base',
     unitLabel: '+12%',
     perLevelDesc: 'Amplifica todas as armas',
-    maxLevel: 8,
+    maxLevel: 10,
   },
   {
     id: 'speed',
     name: 'Velocidade',
     unitLabel: '+6%',
-    perLevelDesc: 'Desvie com mais agilidade',
-    maxLevel: 8,
+    perLevelDesc: 'Mobilidade e esquiva',
+    maxLevel: 10,
   },
   {
     id: 'xpGain',
     name: 'Ganho de XP',
     unitLabel: '+12%',
-    perLevelDesc: 'Suba de nível mais rápido',
-    maxLevel: 8,
+    perLevelDesc: 'Evoluções mais rápidas',
+    maxLevel: 10,
+  },
+  {
+    id: 'dashCooldown',
+    name: 'Reator de Fase',
+    unitLabel: '-7% CD',
+    perLevelDesc: 'Recarga menor do Dash/EMP',
+    maxLevel: 10,
   },
 ];
 
@@ -64,8 +152,17 @@ function createDefaultSave(): MetaSaveData {
       damage: 0,
       speed: 0,
       xpGain: 0,
+      dashCooldown: 0,
     },
+    selectedShip: 'vanguard',
+    unlockedShips: ['vanguard'],
+    ascensionLevel: 0,
+    bossesDefeated: 0,
   };
+}
+
+export function getShipDef(id: ShipId): ShipDef {
+  return SHIP_DEFS.find((s) => s.id === id) ?? SHIP_DEFS[0];
 }
 
 export class MetaStorage {
@@ -81,6 +178,18 @@ export class MetaStorage {
       if (!raw) return createDefaultSave();
       const parsed = JSON.parse(raw) as Partial<MetaSaveData>;
       const fallback = createDefaultSave();
+
+      const validShips: ShipId[] = ['vanguard', 'specter', 'titan'];
+      const unlocked: ShipId[] = Array.isArray(parsed.unlockedShips)
+        ? parsed.unlockedShips.filter((s): s is ShipId => validShips.includes(s as ShipId))
+        : ['vanguard'];
+      if (!unlocked.includes('vanguard')) unlocked.unshift('vanguard');
+
+      const sel: ShipId =
+        parsed.selectedShip && unlocked.includes(parsed.selectedShip)
+          ? parsed.selectedShip
+          : 'vanguard';
+
       return {
         fragments: Number.isFinite(parsed.fragments) ? Math.max(0, Math.floor(parsed.fragments!)) : 0,
         bestTimeSec: Number.isFinite(parsed.bestTimeSec) ? Math.max(0, Math.floor(parsed.bestTimeSec!)) : 0,
@@ -92,7 +201,18 @@ export class MetaStorage {
           damage: this.clampLevel(parsed.permanentUpgrades?.damage ?? fallback.permanentUpgrades.damage),
           speed: this.clampLevel(parsed.permanentUpgrades?.speed ?? fallback.permanentUpgrades.speed),
           xpGain: this.clampLevel(parsed.permanentUpgrades?.xpGain ?? fallback.permanentUpgrades.xpGain),
+          dashCooldown: this.clampLevel(
+            parsed.permanentUpgrades?.dashCooldown ?? fallback.permanentUpgrades.dashCooldown,
+          ),
         },
+        selectedShip: sel,
+        unlockedShips: Array.from(new Set(unlocked)),
+        ascensionLevel: Number.isFinite(parsed.ascensionLevel)
+          ? Math.max(0, Math.floor(parsed.ascensionLevel!))
+          : 0,
+        bossesDefeated: Number.isFinite(parsed.bossesDefeated)
+          ? Math.max(0, Math.floor(parsed.bossesDefeated!))
+          : 0,
       };
     } catch {
       return createDefaultSave();
@@ -108,7 +228,7 @@ export class MetaStorage {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
     } catch {
-      // Ignore quota/privacy mode errors
+      // Ignore quota/privacy errors
     }
   }
 
@@ -127,6 +247,10 @@ export class MetaStorage {
     this.save();
   }
 
+  public getFragmentMultiplier(): number {
+    return 1 + this.data.ascensionLevel * 0.25;
+  }
+
   public getUpgradeCost(id: PermanentUpgradeId): number | null {
     const level = this.data.permanentUpgrades[id];
     if (level >= PERMANENT_UPGRADE_COSTS.length) return null;
@@ -142,11 +266,63 @@ export class MetaStorage {
     return true;
   }
 
+  public isShipUnlocked(id: ShipId): boolean {
+    return this.data.unlockedShips.includes(id);
+  }
+
+  public selectOrBuyShip(id: ShipId): { changed: boolean; bought: boolean } {
+    if (this.isShipUnlocked(id)) {
+      if (this.data.selectedShip === id) return { changed: false, bought: false };
+      this.data.selectedShip = id;
+      this.save();
+      return { changed: true, bought: false };
+    }
+    const def = getShipDef(id);
+    if (this.data.fragments < def.unlockCost) return { changed: false, bought: false };
+    this.data.fragments -= def.unlockCost;
+    this.data.unlockedShips.push(id);
+    this.data.selectedShip = id;
+    this.save();
+    return { changed: true, bought: true };
+  }
+
+  public getTotalUpgradeLevels(): number {
+    const u = this.data.permanentUpgrades;
+    return u.maxHp + u.damage + u.speed + u.xpGain + u.dashCooldown;
+  }
+
+  public getAscensionCost(): number {
+    return 120 + this.data.ascensionLevel * 100;
+  }
+
+  public canAscend(): boolean {
+    return (
+      this.getTotalUpgradeLevels() >= 5 &&
+      this.data.fragments >= this.getAscensionCost()
+    );
+  }
+
+  public ascend(): boolean {
+    if (!this.canAscend()) return false;
+    this.data.fragments -= this.getAscensionCost();
+    this.data.ascensionLevel += 1;
+    this.data.permanentUpgrades = {
+      maxHp: 0,
+      damage: 0,
+      speed: 0,
+      xpGain: 0,
+      dashCooldown: 0,
+    };
+    this.save();
+    return true;
+  }
+
   public recordRun(params: {
     timeSec: number;
     score: number;
     kills: number;
     fragmentsEarned: number;
+    bossesDefeatedInRun?: number;
   }): boolean {
     let newRecord = false;
     const roundedTime = Math.floor(params.timeSec);
@@ -164,6 +340,9 @@ export class MetaStorage {
       this.data.bestKills = params.kills;
       newRecord = true;
     }
+    if (params.bossesDefeatedInRun && params.bossesDefeatedInRun > 0) {
+      this.data.bossesDefeated += params.bossesDefeatedInRun;
+    }
 
     this.data.fragments += Math.max(0, Math.floor(params.fragmentsEarned));
     this.save();
@@ -171,17 +350,41 @@ export class MetaStorage {
   }
 
   public getStartingStats(): {
+    ship: ShipDef;
     maxHp: number;
     damage: number;
     moveSpeed: number;
     xpMultiplier: number;
+    critBonus: number;
+    dashMaxCooldown: number;
+    areaMultiplier: number;
+    startsWithShield: boolean;
+    fragmentMultiplier: number;
   } {
     const u = this.data.permanentUpgrades;
+    const ship = getShipDef(this.data.selectedShip);
+    const asc = this.data.ascensionLevel;
+    const ascDamage = 1 + asc * 0.15;
+    const ascHp = 1 + asc * 0.15;
+
+    const baseHp = (100 + u.maxHp * 20 + ship.hpBonus) * ascHp;
+    const baseDamage = 20 * (1 + u.damage * 0.12) * ship.damageMult * ascDamage;
+    const moveSpeed = 235 * (1 + u.speed * 0.06) * ship.speedMult;
+    const xpMultiplier = (1 + u.xpGain * 0.12) * ship.xpMult;
+    const shopDashMult = Math.max(0.36, 1 - u.dashCooldown * 0.07);
+    const dashMaxCooldown = Math.max(1.4, 4.5 * shopDashMult * ship.dashCooldownMult);
+
     return {
-      maxHp: 100 + u.maxHp * 20,
-      damage: 20 * (1 + u.damage * 0.12),
-      moveSpeed: 235 * (1 + u.speed * 0.06),
-      xpMultiplier: 1 + u.xpGain * 0.12,
+      ship,
+      maxHp: Math.round(Math.max(70, baseHp)),
+      damage: baseDamage,
+      moveSpeed,
+      xpMultiplier,
+      critBonus: ship.critBonus,
+      dashMaxCooldown,
+      areaMultiplier: ship.areaMult,
+      startsWithShield: ship.startsWithShield,
+      fragmentMultiplier: this.getFragmentMultiplier(),
     };
   }
 }

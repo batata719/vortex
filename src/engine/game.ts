@@ -1,7 +1,10 @@
+import { SpriteAtlas } from '../art/atlas.ts';
+import { BiomeRenderer } from '../art/biomes.ts';
 import type { SoundEngine } from '../audio/sound.ts';
 import { renderEnemy, updateEnemy, type Enemy } from '../entities/enemy.ts';
 import {
   renderEffects,
+  spawnBurst,
   updateEffects,
   type FloatingText,
   type LightningArc,
@@ -13,20 +16,33 @@ import { Player } from '../entities/player.ts';
 import { renderProjectile, type Projectile } from '../entities/projectile.ts';
 import {
   applyDamageToEnemy,
+  damagePlayer,
   resolveEnemySeparation,
   updateProjectilesAndCollisions,
   type CollisionCallbacks,
 } from '../systems/collision.ts';
+import { WorldEventSystem, type EventCallbacks } from '../systems/events.ts';
 import { WaveSpawner } from '../systems/spawner.ts';
 import type { MetaStorage } from '../systems/storage.ts';
-import { pickRandomUpgrades, type UpgradeDef, type UpgradeId } from '../systems/upgrades.ts';
+import {
+  getUpgradeDef,
+  pickRandomUpgrades,
+  type UpgradeDef,
+  type UpgradeId,
+} from '../systems/upgrades.ts';
 import { updateWeapons } from '../systems/weapons.ts';
 import { Camera } from './camera.ts';
 import type { CanvasViewport } from './canvas.ts';
 import { InputController } from './input.ts';
-import { clamp, WORLD_HALF_SIZE } from './math.ts';
+import { clamp, distSq, WORLD_HALF_SIZE } from './math.ts';
 
-export type GameState = 'MENU' | 'PLAYING' | 'LEVEL_UP' | 'PAUSED' | 'GAME_OVER';
+export type GameState =
+  | 'MENU'
+  | 'PLAYING'
+  | 'LEVEL_UP'
+  | 'PAUSED'
+  | 'VICTORY'
+  | 'GAME_OVER';
 
 export interface HudSnapshot {
   level: number;
@@ -38,6 +54,13 @@ export interface HudSnapshot {
   elapsedSec: number;
   kills: number;
   runFragments: number;
+  biomeName: string;
+  biomeAccent: string;
+  corruptionLevel: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  frenzyRemaining: number;
+  activeEventLabel: string | null;
   boss: { name: string; hp: number; maxHp: number } | null;
 }
 
@@ -47,28 +70,28 @@ export interface RunSummary {
   kills: number;
   fragmentsEarned: number;
   isNewRecord: boolean;
+  victory?: boolean;
+}
+
+export interface BossIntroInfo {
+  name: string;
+  subtitle: string;
+  tier: number;
 }
 
 export interface GameHooks {
   onStateChange: (state: GameState, context?: { reason?: string }) => void;
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string) => void;
+  onBossIntro: (info: BossIntroInfo) => void;
   onOpenUpgradePicker: (
     options: UpgradeDef[],
     source: 'level' | 'chest',
     ranks: Partial<Record<UpgradeId, number>>,
   ) => void;
+  onVictory: (summary: RunSummary) => void;
   onGameOver: (summary: RunSummary) => void;
   onMuteChanged: (muted: boolean) => void;
-}
-
-interface StarSpeck {
-  x: number;
-  y: number;
-  size: number;
-  alpha: number;
-  parallax: number;
-  color: string;
 }
 
 export class GameEngine {
@@ -77,10 +100,13 @@ export class GameEngine {
   private readonly sound: SoundEngine;
   private readonly hooks: GameHooks;
 
+  private readonly atlas = new SpriteAtlas();
+  private readonly biomes = new BiomeRenderer();
   private readonly camera = new Camera();
   private readonly input: InputController;
   private readonly player = new Player();
   private readonly spawner = new WaveSpawner();
+  private readonly events = new WorldEventSystem();
 
   private enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
@@ -89,8 +115,6 @@ export class GameEngine {
   private floatingTexts: FloatingText[] = [];
   private rings: ShockwaveRing[] = [];
   private lightningArcs: LightningArc[] = [];
-
-  private readonly stars: StarSpeck[] = [];
 
   private state: GameState = 'MENU';
   private rafId: number | null = null;
@@ -101,11 +125,21 @@ export class GameEngine {
   private slowMoTimer = 0;
   private hudSyncTimer = 0;
 
+  private infiniteMode = false;
+  private corruptionLevel = 0;
+  private infiniteStartedAt = 0;
+  private mainBossDefeated = false;
+  private bossesDefeatedInRun = 0;
+
+  private readonly showcaseMode: boolean;
+  private showcaseBossPending = false;
+
   private upgradeRanks: Partial<Record<UpgradeId, number>> = {};
   private pendingUpgradeQueue: Array<'level' | 'chest'> = [];
   private activeUpgradeOptions: UpgradeDef[] = [];
 
   private readonly collisionCallbacks: CollisionCallbacks;
+  private readonly eventCallbacks: EventCallbacks;
 
   constructor(
     viewport: CanvasViewport,
@@ -117,6 +151,10 @@ export class GameEngine {
     this.storage = storage;
     this.sound = sound;
     this.hooks = hooks;
+
+    this.showcaseMode =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('showcase') === '2';
 
     this.input = new InputController(viewport, {
       onFirstGesture: () => this.sound.unlock(),
@@ -138,17 +176,26 @@ export class GameEngine {
         this.hooks.onMuteChanged(muted);
       },
       onPointerReleaseSlowMo: () => {
-        // Subtle 0.3s tactical slow-motion when releasing finger
         this.slowMoTimer = 0.3;
+      },
+      onDashRequest: () => {
+        this.triggerDash();
       },
     });
 
     this.collisionCallbacks = {
       onHitSound: (isCrit) => this.sound.playHit(isCrit),
       onKillSound: () => this.sound.playEnemyKill(),
-      onBossExplosion: () => {
+      onBossExplosion: (boss) => {
+        this.bossesDefeatedInRun += 1;
         this.sound.playBossExplosion();
-        this.hooks.onToast('CHEFE ELIMINADO · BAÚ LIBERADO!');
+        if (boss.isMainBoss && !this.mainBossDefeated && !this.infiniteMode) {
+          this.mainBossDefeated = true;
+          this.hooks.onToast('ARQUITETO DERROTADO!');
+          this.openVictoryScreen();
+        } else {
+          this.hooks.onToast('CHEFE ELIMINADO · BAÚ LIBERADO!');
+        }
       },
       onXpPickup: () => this.sound.playXpPickup(),
       onFragmentPickup: () => this.sound.playFragmentPickup(),
@@ -157,6 +204,11 @@ export class GameEngine {
         this.hooks.onToast('BAÚ DO CHEFE COLETADO!');
         this.pendingUpgradeQueue.push('chest');
       },
+      onPowerupPickup: (label) => {
+        this.sound.playPowerup();
+        this.hooks.onToast(label);
+      },
+      onScreenBomb: () => this.triggerScreenBlast(),
       onPlayerHurt: (shieldAbsorbed) => {
         if (shieldAbsorbed) this.sound.playShieldBreak();
         else this.sound.playPlayerHurt();
@@ -172,34 +224,141 @@ export class GameEngine {
       },
     };
 
-    this.generateStarfield();
-    this.startLoop();
-  }
+    this.eventCallbacks = {
+      onDamageEnemy: (enemy, rawDamage, kx, ky, kp) => {
+        applyDamageToEnemy(
+          enemy,
+          rawDamage,
+          kx,
+          ky,
+          kp,
+          this.player,
+          this.enemies,
+          this.pickups,
+          this.particles,
+          this.floatingTexts,
+          this.rings,
+          this.events,
+          this.elapsedSec,
+          this.corruptionLevel,
+          this.collisionCallbacks,
+        );
+      },
+      onDamagePlayer: (damage) => {
+        damagePlayer(
+          this.player,
+          damage,
+          this.particles,
+          this.rings,
+          this.collisionCallbacks,
+        );
+      },
+      onEventAlert: (label) => {
+        this.sound.playEventAlert();
+        this.hooks.onToast(label);
+      },
+      onPropBreak: () => this.sound.playPropBreak(),
+      onCameraShake: (intensity, duration) => this.camera.addShake(intensity, duration),
+      onNovaSound: () => this.sound.playNova(),
+    };
 
-  private generateStarfield(): void {
-    const palette = ['#7aa4c4', '#4d6f8a', '#99fff0', '#586985'];
-    for (let i = 0; i < 130; i++) {
-      this.stars.push({
-        x: (Math.random() - 0.5) * 2600,
-        y: (Math.random() - 0.5) * 2600,
-        size: 1 + Math.random() * 1.9,
-        alpha: 0.14 + Math.random() * 0.42,
-        parallax: 0.28 + Math.random() * 0.42,
-        color: palette[i % palette.length],
-      });
-    }
+    void this.atlas.init();
+    this.startLoop();
   }
 
   public getState(): GameState {
     return this.state;
   }
 
-  public getBuildSummary(): Array<{ name: string; rank: number }> {
-    const all = pickRandomUpgrades({}, 99);
-    const list: Array<{ name: string; rank: number }> = [];
-    for (const def of all) {
-      const rank = this.upgradeRanks[def.id] ?? 0;
-      if (rank > 0) list.push({ name: def.name, rank });
+  public triggerDash(): void {
+    if (this.state !== 'PLAYING') return;
+    const move = this.input.getMoveVector();
+    if (!this.player.triggerDash(move.x, move.y)) return;
+
+    this.sound.playDash();
+    this.camera.addShake(5.5, 0.16);
+    spawnBurst(this.particles, this.player.x, this.player.y, '#00f0ff', 16, 70, 220);
+    this.rings.push({
+      x: this.player.x,
+      y: this.player.y,
+      radius: 12,
+      maxRadius: 155,
+      color: '#00f0ff',
+      life: 0.32,
+      maxLife: 0.32,
+      lineWidth: 6,
+    });
+
+    // Built-in EMP pulse clears nearby enemy projectiles & shoves enemies back
+    const empSq = 170 * 170;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (p.isEnemy && distSq(p.x, p.y, this.player.x, this.player.y) <= empSq) {
+        spawnBurst(this.particles, p.x, p.y, '#00f0ff', 3, 20, 80);
+        this.projectiles.splice(i, 1);
+      }
+    }
+    for (const e of this.enemies) {
+      if (distSq(e.x, e.y, this.player.x, this.player.y) <= empSq) {
+        const dx = e.x - this.player.x;
+        const dy = e.y - this.player.y;
+        const len = Math.hypot(dx, dy) || 1;
+        e.knockVx += (dx / len) * 280 * (1 - e.knockResist);
+        e.knockVy += (dy / len) * 280 * (1 - e.knockResist);
+      }
+    }
+  }
+
+  public triggerScreenBlast(): void {
+    this.sound.playNova();
+    this.camera.addShake(15, 0.42);
+    this.rings.push({
+      x: this.player.x,
+      y: this.player.y,
+      radius: 20,
+      maxRadius: 520,
+      color: '#ffe066',
+      life: 0.55,
+      maxLife: 0.55,
+      lineWidth: 12,
+    });
+
+    // Clear all enemy projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      if (this.projectiles[i].isEnemy) this.projectiles.splice(i, 1);
+    }
+
+    // Heavy damage across active enemies (non-bosses heavily cleared)
+    const blastDamage = this.player.getEffectiveDamage() * 8;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      applyDamageToEnemy(
+        e,
+        e.type === 'boss' ? blastDamage * 0.45 : Math.max(blastDamage, e.maxHp),
+        0,
+        0,
+        240,
+        this.player,
+        this.enemies,
+        this.pickups,
+        this.particles,
+        this.floatingTexts,
+        this.rings,
+        this.events,
+        this.elapsedSec,
+        this.corruptionLevel,
+        this.collisionCallbacks,
+        true,
+      );
+    }
+  }
+
+  public getBuildSummary(): Array<{ name: string; rank: number; rarity: string }> {
+    const list: Array<{ name: string; rank: number; rarity: string }> = [];
+    for (const [key, rank] of Object.entries(this.upgradeRanks)) {
+      if (!rank || rank <= 0) continue;
+      const def = getUpgradeDef(key as UpgradeId);
+      if (def) list.push({ name: def.name, rank, rarity: def.rarity });
     }
     return list;
   }
@@ -223,15 +382,68 @@ export class GameEngine {
     this.hitstopTimer = 0;
     this.slowMoTimer = 0;
     this.hudSyncTimer = 0;
+    this.infiniteMode = false;
+    this.corruptionLevel = 0;
+    this.infiniteStartedAt = 0;
+    this.mainBossDefeated = false;
+    this.bossesDefeatedInRun = 0;
+    this.showcaseBossPending = this.showcaseMode;
 
-    this.player.reset(this.storage.getStartingStats());
+    const startStats = this.storage.getStartingStats();
+    this.player.reset(startStats);
     this.spawner.reset();
+    this.events.reset();
+    this.biomes.reset();
     this.camera.reset(0, 0);
+
+    // Apply ship starting signature weapon!
+    const sigDef = getUpgradeDef(startStats.ship.startingWeapon);
+    if (sigDef) {
+      sigDef.apply(this.player, { triggerScreenBlast: () => this.triggerScreenBlast() });
+      this.upgradeRanks[sigDef.id] = 1;
+    }
+
+    // Showcase query parameter (`?showcase=2`) prepares an immediate Evolution + Energy Zone + Boss intro preview
+    if (this.showcaseMode) {
+      this.player.level = 6;
+      this.upgradeRanks.multishot = 5;
+      this.player.projectileCount = 5;
+      this.upgradeRanks.firerate = 1;
+      this.player.fireRate *= 1.22;
+      this.events.spawnShowcaseScene(0, 0);
+      this.pendingUpgradeQueue.push('level');
+    }
 
     this.state = 'PLAYING';
     this.input.setEnabled(true);
     this.hooks.onStateChange(this.state);
     this.emitHud();
+
+    if (this.showcaseMode) {
+      this.openNextUpgradePicker();
+    }
+  }
+
+  public enterInfiniteMode(): void {
+    if (this.state !== 'VICTORY') return;
+    this.sound.unlock();
+    this.sound.playEvolution();
+    this.infiniteMode = true;
+    this.corruptionLevel = 1;
+    this.infiniteStartedAt = this.elapsedSec;
+    this.player.hp = this.player.maxHp;
+    if (this.player.shieldMax > 0) this.player.shield = this.player.shieldMax;
+    this.state = 'PLAYING';
+    this.input.setEnabled(true);
+    this.lastTimestamp = performance.now();
+    this.hooks.onStateChange(this.state);
+    this.hooks.onToast('MODO INFINITO · CORRUPÇÃO NV 1');
+    this.emitHud();
+  }
+
+  public claimVictoryAndExit(): void {
+    this.persistRun(true);
+    this.returnToMenu();
   }
 
   public pause(reason = 'Toque para retornar à arena'): void {
@@ -262,6 +474,7 @@ export class GameEngine {
     this.floatingTexts = [];
     this.rings = [];
     this.lightningArcs = [];
+    this.events.reset();
     this.hooks.onStateChange(this.state);
   }
 
@@ -271,9 +484,25 @@ export class GameEngine {
     if (!def) return;
 
     this.sound.unlock();
-    this.sound.playBuyUpgrade();
+    if (def.rarity === 'evolution') {
+      this.sound.playEvolution();
+      this.camera.addShake(11, 0.35);
+      this.hooks.onToast(`EVOLUÇÃO: ${def.name.toUpperCase()}!`);
+      this.rings.push({
+        x: this.player.x,
+        y: this.player.y,
+        radius: 14,
+        maxRadius: 210,
+        color: '#ffe066',
+        life: 0.5,
+        maxLife: 0.5,
+        lineWidth: 9,
+      });
+    } else {
+      this.sound.playBuyUpgrade();
+    }
 
-    def.apply(this.player);
+    def.apply(this.player, { triggerScreenBlast: () => this.triggerScreenBlast() });
     this.upgradeRanks[def.id] = (this.upgradeRanks[def.id] ?? 0) + 1;
     this.activeUpgradeOptions = [];
 
@@ -293,21 +522,6 @@ export class GameEngine {
     const source = this.pendingUpgradeQueue.shift();
     if (!source) return;
     const options = pickRandomUpgrades(this.upgradeRanks, 3);
-    if (options.length === 0) {
-      // All upgrades maxed: grant bonus heal + fragments
-      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
-      this.player.runFragments += 8;
-      this.hooks.onToast('BUILD NO MÁXIMO · +45 HP & +8 FRAG');
-      if (this.pendingUpgradeQueue.length > 0) {
-        this.openNextUpgradePicker();
-        return;
-      }
-      this.state = 'PLAYING';
-      this.input.setEnabled(true);
-      this.hooks.onStateChange(this.state);
-      return;
-    }
-
     this.activeUpgradeOptions = options;
     this.state = 'LEVEL_UP';
     this.input.setEnabled(false);
@@ -315,35 +529,57 @@ export class GameEngine {
     this.hooks.onOpenUpgradePicker(options, source, this.upgradeRanks);
   }
 
-  private handleGameOver(): void {
-    if (this.state === 'GAME_OVER') return;
-    this.state = 'GAME_OVER';
+  private openVictoryScreen(): void {
+    this.state = 'VICTORY';
     this.input.setEnabled(false);
+    const summary = this.buildRunSummary(false);
+    this.hooks.onStateChange(this.state);
+    this.hooks.onVictory({ ...summary, victory: true });
+  }
 
-    // Bonus fragments for surviving and kills so even short runs reward progression
+  private buildRunSummary(save: boolean): RunSummary {
     const survivalBonus = Math.floor(this.elapsedSec / 18);
     const killBonus = Math.floor(this.player.kills / 12);
-    const totalFragments = this.player.runFragments + survivalBonus + killBonus;
-
+    const totalFragments = Math.round(
+      (this.player.runFragments + survivalBonus + killBonus) *
+        (this.infiniteMode ? 1 + this.corruptionLevel * 0.15 : 1),
+    );
     const finalScore = Math.round(
       this.player.score + this.elapsedSec * 5 + this.player.level * 25,
     );
 
-    const isNewRecord = this.storage.recordRun({
-      timeSec: this.elapsedSec,
-      score: finalScore,
-      kills: this.player.kills,
-      fragmentsEarned: totalFragments,
-    });
+    const isNewRecord =
+      save && !this.showcaseMode
+        ? this.storage.recordRun({
+            timeSec: this.elapsedSec,
+            score: finalScore,
+            kills: this.player.kills,
+            fragmentsEarned: totalFragments,
+            bossesDefeatedInRun: this.bossesDefeatedInRun,
+          })
+        : false;
 
-    this.hooks.onStateChange(this.state);
-    this.hooks.onGameOver({
+    return {
       timeSec: this.elapsedSec,
       score: finalScore,
       kills: this.player.kills,
       fragmentsEarned: totalFragments,
       isNewRecord,
-    });
+    };
+  }
+
+  private persistRun(victory: boolean): RunSummary {
+    const summary = this.buildRunSummary(true);
+    return { ...summary, victory };
+  }
+
+  private handleGameOver(): void {
+    if (this.state === 'GAME_OVER') return;
+    this.state = 'GAME_OVER';
+    this.input.setEnabled(false);
+    const summary = this.persistRun(false);
+    this.hooks.onStateChange(this.state);
+    this.hooks.onGameOver(summary);
   }
 
   private startLoop(): void {
@@ -365,7 +601,6 @@ export class GameEngine {
   }
 
   private updatePlaying(realDt: number): void {
-    // Freeze-frame hitstop while camera shake continues vibrating
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= realDt;
       this.camera.update(
@@ -379,7 +614,6 @@ export class GameEngine {
       return;
     }
 
-    // Optional 0.3s subtle slow-mo on finger lift
     let timeScale = 1;
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - realDt);
@@ -390,10 +624,39 @@ export class GameEngine {
     const dt = realDt * timeScale;
     this.elapsedSec += dt;
 
+    // Infinite Mode Corruption escalates every 45s
+    if (this.infiniteMode) {
+      const nextCorr = 1 + Math.floor((this.elapsedSec - this.infiniteStartedAt) / 45);
+      if (nextCorr > this.corruptionLevel) {
+        this.corruptionLevel = nextCorr;
+        this.sound.playEventAlert();
+        this.hooks.onToast(`CORRUPÇÃO SUBIU PARA NV ${this.corruptionLevel}!`);
+      }
+    }
+
+    // Living Biome progression
+    const biomeChange = this.biomes.update(this.elapsedSec, this.infiniteMode, dt);
+    if (biomeChange) {
+      this.hooks.onToast(`BIOMA: ${biomeChange.name}`);
+    }
+
     const move = this.input.getMoveVector();
     this.player.update(move.x, move.y, dt);
 
-    // Spawn enemies and 60s bosses
+    // Showcase boss portrait trigger shortly after selecting evolution
+    if (this.showcaseBossPending && this.elapsedSec >= 3.2) {
+      this.showcaseBossPending = false;
+      this.spawner.spawnBossNow(
+        this.player.x,
+        this.player.y,
+        this.enemies,
+        this.viewport.width,
+        this.viewport.height,
+        (boss) => this.handleBossSpawned(boss),
+        3,
+      );
+    }
+
     this.spawner.update(
       this.elapsedSec,
       dt,
@@ -402,14 +665,11 @@ export class GameEngine {
       this.enemies,
       this.viewport.width,
       this.viewport.height,
-      (boss) => {
-        this.sound.playBossSpawn();
-        this.camera.addShake(11, 0.38);
-        this.hooks.onToast(`⚠ ${boss.name ?? 'CHEFE'} APARECEU`);
-      },
+      this.infiniteMode,
+      this.corruptionLevel,
+      (boss) => this.handleBossSpawned(boss),
     );
 
-    // Update enemy AI
     for (const enemy of this.enemies) {
       updateEnemy(enemy, this.player.x, this.player.y, dt, {
         onDashWarn: () => this.sound.playDashWarn(),
@@ -417,8 +677,8 @@ export class GameEngine {
           for (let i = 0; i < attack.count; i++) {
             const a = attack.angleOffset + (i * Math.PI * 2) / attack.count;
             this.projectiles.push({
-              x: attack.x + Math.cos(a) * 32,
-              y: attack.y + Math.sin(a) * 32,
+              x: attack.x + Math.cos(a) * 34,
+              y: attack.y + Math.sin(a) * 34,
               prevX: attack.x,
               prevY: attack.y,
               vx: Math.cos(a) * attack.speed,
@@ -426,7 +686,7 @@ export class GameEngine {
               radius: 6.5,
               damage: attack.damage,
               isEnemy: true,
-              life: 4.5,
+              life: 4.6,
               pierceLeft: 0,
               hitIds: new Set<number>(),
               color: '#ff3355',
@@ -439,16 +699,30 @@ export class GameEngine {
 
     resolveEnemySeparation(this.enemies, dt);
 
-    // Auto-weapons
+    // Dynamic Map Events + Destructibles + Fire Trails
+    this.events.update(
+      this.player,
+      this.enemies,
+      this.pickups,
+      this.particles,
+      this.rings,
+      this.elapsedSec,
+      dt,
+      this.eventCallbacks,
+    );
+
+    // Auto-Weapons & Evolutions
     updateWeapons(
       this.player,
       this.enemies,
+      this.events.props,
+      this.events.fireZones,
       this.projectiles,
       this.rings,
       this.lightningArcs,
       dt,
       {
-        onDamageEnemy: (enemy, rawDamage, kx, ky, kp) => {
+        onDamageEnemy: (enemy, rawDamage, kx, ky, kp, forceCrit) => {
           applyDamageToEnemy(
             enemy,
             rawDamage,
@@ -461,18 +735,24 @@ export class GameEngine {
             this.particles,
             this.floatingTexts,
             this.rings,
+            this.events,
             this.elapsedSec,
+            this.corruptionLevel,
             this.collisionCallbacks,
+            forceCrit,
           );
+        },
+        onHealPlayer: (amount) => {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + amount);
         },
         onShootSound: () => this.sound.playShoot(),
         onLightningSound: () => this.sound.playLightning(),
+        onThunderSound: () => this.sound.playThunder(),
         onNovaSound: () => this.sound.playNova(),
         onCameraShake: (intensity, duration) => this.camera.addShake(intensity, duration),
       },
     );
 
-    // Projectiles, contact damage, pickups, XP level-ups
     updateProjectilesAndCollisions(
       this.player,
       this.enemies,
@@ -481,7 +761,10 @@ export class GameEngine {
       this.particles,
       this.floatingTexts,
       this.rings,
+      this.events,
+      this.eventCallbacks,
       this.elapsedSec,
+      this.corruptionLevel,
       dt,
       this.collisionCallbacks,
     );
@@ -503,7 +786,6 @@ export class GameEngine {
       realDt,
     );
 
-    // Open queued level-up / chest modal cleanly
     if (this.state === 'PLAYING' && this.pendingUpgradeQueue.length > 0) {
       this.openNextUpgradePicker();
       return;
@@ -516,8 +798,19 @@ export class GameEngine {
     }
   }
 
+  private handleBossSpawned(boss: Enemy): void {
+    this.sound.playBossSpawn();
+    this.camera.addShake(11, 0.4);
+    this.hooks.onBossIntro({
+      name: boss.name ?? 'CHEFE',
+      subtitle: boss.subtitle ?? 'Ameaça Detectada',
+      tier: boss.bossTier,
+    });
+  }
+
   private emitHud(): void {
     const activeBoss = this.enemies.find((e) => e.type === 'boss') ?? null;
+    const biome = this.biomes.getCurrentBiome(this.elapsedSec, this.infiniteMode);
     this.hooks.onHudUpdate({
       level: this.player.level,
       xp: this.player.xp,
@@ -528,6 +821,13 @@ export class GameEngine {
       elapsedSec: this.elapsedSec,
       kills: this.player.kills,
       runFragments: this.player.runFragments,
+      biomeName: biome.name,
+      biomeAccent: biome.accent,
+      corruptionLevel: this.corruptionLevel,
+      dashCooldown: this.player.dashCooldown,
+      dashMaxCooldown: this.player.dashMaxCooldown,
+      frenzyRemaining: this.player.frenzyTimer,
+      activeEventLabel: this.events.getActiveEventLabel(),
       boss: activeBoss
         ? {
             name: activeBoss.name ?? 'CHEFE',
@@ -543,71 +843,87 @@ export class GameEngine {
     const w = this.viewport.width;
     const h = this.viewport.height;
 
-    // Void background fill
-    ctx.fillStyle = '#07070c';
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle deep radial vignette
-    const vignette = ctx.createRadialGradient(w * 0.5, h * 0.45, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
-    vignette.addColorStop(0, 'rgba(12, 22, 36, 0.42)');
-    vignette.addColorStop(1, 'rgba(5, 6, 10, 0)');
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, w, h);
-
     const camOffsetX = this.camera.getOffsetX(w);
     const camOffsetY = this.camera.getOffsetY(h);
 
-    // Parallax star/dust layer so 360° motion reads instantaneously
-    this.renderParallaxBackground(ctx, w, h);
+    // Living Biome Multi-Layer Parallax Background
+    this.biomes.render(
+      ctx,
+      this.camera.x,
+      this.camera.y,
+      w,
+      h,
+      this.ambientSec,
+      this.state === 'MENU',
+    );
 
     if (this.state === 'MENU') {
       this.renderMenuAmbient(ctx, w, h);
       return;
     }
 
+    const biome = this.biomes.getCurrentBiome(this.elapsedSec, this.infiniteMode);
+
     ctx.save();
     ctx.translate(-camOffsetX, -camOffsetY);
 
-    // Subtle world sector cross markers and arena boundary
-    this.renderWorldMarkersAndBoundary(ctx, camOffsetX, camOffsetY, w, h);
+    // World arena boundary tinted by active biome
+    ctx.strokeStyle = biome.borderColor;
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(
+      -WORLD_HALF_SIZE,
+      -WORLD_HALF_SIZE,
+      WORLD_HALF_SIZE * 2,
+      WORLD_HALF_SIZE * 2,
+    );
+    ctx.strokeStyle = 'rgba(255, 42, 85, 0.14)';
+    ctx.lineWidth = 20;
+    ctx.strokeRect(
+      -WORLD_HALF_SIZE - 10,
+      -WORLD_HALF_SIZE - 10,
+      (WORLD_HALF_SIZE + 10) * 2,
+      (WORLD_HALF_SIZE + 10) * 2,
+    );
 
-    // Pickups
+    // Dynamic Map Events, Fire Zones, Meteors, Lasers, Destructible Props
+    this.events.render(ctx, this.atlas, this.elapsedSec);
+
+    // Pickups & Powerups
     for (const item of this.pickups) {
-      if (this.isVisible(item.x, item.y, camOffsetX, camOffsetY, w, h, 36)) {
-        renderPickup(ctx, item);
+      if (this.isVisible(item.x, item.y, camOffsetX, camOffsetY, w, h, 42)) {
+        renderPickup(ctx, item, this.atlas);
       }
     }
 
-    // Enemies
+    // Illustrated Enemies
     for (const enemy of this.enemies) {
-      if (this.isVisible(enemy.x, enemy.y, camOffsetX, camOffsetY, w, h, 80)) {
-        renderEnemy(ctx, enemy, this.elapsedSec);
+      if (this.isVisible(enemy.x, enemy.y, camOffsetX, camOffsetY, w, h, 96)) {
+        renderEnemy(ctx, enemy, this.atlas, this.elapsedSec);
       }
     }
 
-    // Player
+    // Illustrated Player Ship
     if (this.player.hp > 0) {
-      this.player.render(ctx);
+      this.player.render(ctx, this.atlas);
     }
 
     // Projectiles
     for (const p of this.projectiles) {
-      if (this.isVisible(p.x, p.y, camOffsetX, camOffsetY, w, h, 30)) {
+      if (this.isVisible(p.x, p.y, camOffsetX, camOffsetY, w, h, 36)) {
         renderProjectile(ctx, p);
       }
     }
 
-    // VFX (rings, lightning arcs, additive particles, damage numbers)
+    // VFX
     renderEffects(ctx, this.particles, this.floatingTexts, this.rings, this.lightningArcs);
 
     ctx.restore();
 
-    // Off-screen pointer for uncollected Boss Upgrade Chests or Boss
+    // Off-screen indicators for Bosses, Chests, and active Energy Zone
     this.renderOffscreenIndicators(ctx, camOffsetX, camOffsetY, w, h);
 
-    // Subtle slow-motion edge indicator when finger lifted
     if (this.slowMoTimer > 0 && this.state === 'PLAYING') {
-      const a = (this.slowMoTimer / 0.3) * 0.16;
+      const a = (this.slowMoTimer / 0.3) * 0.18;
       ctx.save();
       ctx.strokeStyle = `rgba(0, 240, 255, ${a})`;
       ctx.lineWidth = 8;
@@ -615,34 +931,14 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Floating virtual joystick overlay
     if (this.state === 'PLAYING') {
       this.input.render(ctx);
     }
   }
 
-  private renderParallaxBackground(
-    ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
-  ): void {
-    const camX = this.state === 'MENU' ? Math.sin(this.ambientSec * 0.25) * 160 : this.camera.x;
-    const camY = this.state === 'MENU' ? Math.cos(this.ambientSec * 0.2) * 140 : this.camera.y;
-
-    ctx.save();
-    for (const star of this.stars) {
-      let sx = ((star.x - camX * star.parallax) % w + w) % w;
-      let sy = ((star.y - camY * star.parallax) % h + h) % h;
-      ctx.globalAlpha = star.alpha;
-      ctx.fillStyle = star.color;
-      ctx.fillRect(sx, sy, star.size, star.size);
-    }
-    ctx.restore();
-  }
-
   private renderMenuAmbient(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const cx = w * 0.5;
-    const cy = h * 0.34;
+    const cy = h * 0.32;
     ctx.save();
     ctx.translate(cx, cy);
     for (let i = 0; i < 3; i++) {
@@ -650,67 +946,17 @@ export class GameEngine {
       ctx.rotate(this.ambientSec * (0.28 + i * 0.12) * (i % 2 === 0 ? 1 : -1));
       ctx.strokeStyle =
         i === 0
-          ? 'rgba(0, 240, 255, 0.16)'
+          ? 'rgba(0, 240, 255, 0.18)'
           : i === 1
-            ? 'rgba(34, 255, 168, 0.11)'
-            : 'rgba(255, 184, 0, 0.09)';
+            ? 'rgba(34, 255, 168, 0.13)'
+            : 'rgba(255, 184, 0, 0.11)';
       ctx.lineWidth = 2;
-      ctx.setLineDash([42, 34]);
+      ctx.setLineDash([44, 34]);
       ctx.beginPath();
       ctx.arc(0, 0, 88 + i * 44, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
-    ctx.restore();
-  }
-
-  private renderWorldMarkersAndBoundary(
-    ctx: CanvasRenderingContext2D,
-    camX: number,
-    camY: number,
-    w: number,
-    h: number,
-  ): void {
-    // Minimal world-space coordinate crosses every 180 units (no heavy grid lines)
-    const step = 180;
-    const startX = Math.floor(camX / step) * step;
-    const endX = camX + w + step;
-    const startY = Math.floor(camY / step) * step;
-    const endY = camY + h + step;
-
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = startX; x <= endX; x += step) {
-      if (Math.abs(x) > WORLD_HALF_SIZE) continue;
-      for (let y = startY; y <= endY; y += step) {
-        if (Math.abs(y) > WORLD_HALF_SIZE) continue;
-        ctx.moveTo(x - 5, y);
-        ctx.lineTo(x + 5, y);
-        ctx.moveTo(x, y - 5);
-        ctx.lineTo(x, y + 5);
-      }
-    }
-    ctx.stroke();
-
-    // Arena energy border
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.42)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(
-      -WORLD_HALF_SIZE,
-      -WORLD_HALF_SIZE,
-      WORLD_HALF_SIZE * 2,
-      WORLD_HALF_SIZE * 2,
-    );
-    ctx.strokeStyle = 'rgba(255, 51, 85, 0.12)';
-    ctx.lineWidth = 18;
-    ctx.strokeRect(
-      -WORLD_HALF_SIZE - 9,
-      -WORLD_HALF_SIZE - 9,
-      (WORLD_HALF_SIZE + 9) * 2,
-      (WORLD_HALF_SIZE + 9) * 2,
-    );
     ctx.restore();
   }
 
@@ -724,6 +970,13 @@ export class GameEngine {
     const pad = 26;
     const targets: Array<{ x: number; y: number; color: string }> = [];
 
+    if (this.events.energyZone) {
+      targets.push({
+        x: this.events.energyZone.x,
+        y: this.events.energyZone.y,
+        color: '#22ffa8',
+      });
+    }
     for (const item of this.pickups) {
       if (item.kind === 'chest') {
         targets.push({ x: item.x, y: item.y, color: '#ffe066' });
@@ -738,18 +991,18 @@ export class GameEngine {
     for (const t of targets) {
       const sx = t.x - camX;
       const sy = t.y - camY;
-      if (sx > 18 && sx < w - 18 && sy > 90 && sy < h - 18) continue;
+      if (sx > 18 && sx < w - 18 && sy > 110 && sy < h - 18) continue;
 
       const angle = Math.atan2(sy - h * 0.5, sx - w * 0.5);
       const ix = clamp(sx, pad, w - pad);
-      const iy = clamp(sy, 108, h - pad);
+      const iy = clamp(sy, 128, h - pad);
 
       ctx.save();
       ctx.translate(ix, iy);
       ctx.rotate(angle);
       ctx.fillStyle = t.color;
       ctx.beginPath();
-      ctx.moveTo(10, 0);
+      ctx.moveTo(11, 0);
       ctx.lineTo(-7, -6);
       ctx.lineTo(-4, 0);
       ctx.lineTo(-7, 6);

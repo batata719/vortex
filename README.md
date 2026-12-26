@@ -1,17 +1,21 @@
-# VORTEX
+# VORTEX 2.0
 
-Arcade Roguelite minimalista de **1 dedo**, projetado para jogar na vertical (9:16) no celular e pronto para publicação no **GitHub Pages** como **PWA** instalável.
+Arcade Roguelite ilustrado de **1 dedo**, projetado para jogar na vertical (9:16) no celular e publicado no **GitHub Pages** como **PWA** instalável.
 
-## Destaques
+## Novidades do Update 2.0
 
-- **Renderização 60 FPS em HTML5 Canvas 2D** com suporte a `devicePixelRatio` (telas Retina/AMOLED).
-- **Controles Mobile-First:** joystick virtual flutuante ao tocar e arrastar em qualquer ponto da tela, leve slow-motion de 0.3s ao soltar o dedo e pausa automática ao perder o foco da aba.
-- **Suporte Desktop:** mouse (clicar e arrastar) ou teclado (`WASD` / Setas, `P`/`Esc` pausa, `M` mudo).
-- **Áudio Procedural (Web Audio API):** síntese em tempo real de tiros, acertos, críticos, coleta de XP com pitch crescente em combo, level-up, dano e explosão de chefes — zero arquivos MP3 externos.
-- **5 Arquétipos de Inimigos + Mini-Splitters:** Swarmer, Tank, Dasher (com telégrafo em linha vermelha), Splitter (divide em 3) e Chefes a cada 60 segundos que derrubam Baú de Upgrade garantido.
-- **10 Habilidades Roguelite acumuláveis** (Prisma Múltiplo, Sobrecarga de Pulso, Lâminas Orbitais, Raio em Cadeia, Pulso Supernova, Vetor Magnético, Égide Regenerativa, Lente Letal, Lança Cinética e Calibre Pesado).
-- **Meta-progressão (`localStorage`):** recordes de tempo/pontos/abates e loja de upgrades permanentes com **Fragmentos**.
-- **PWA Completo:** `manifest.json`, Service Worker offline via `vite-plugin-pwa`, ícones PNG/SVG gerados automaticamente via script Node.js.
+- **Ilustrações SVG Pré-Renderizadas em Offscreen Canvas (`SpriteAtlas`)**: 60fps estáveis com arte Sci-Fi Arcano / Cyber-Neon para naves, inimigos animados (*Swarmer* drone-inseto, *Tank* blindado que racha com dano, *Dasher* predador com aura de carga, *Splitter* cristalino), chefes multi-partes com retrato animado (**Boss Banner** de 2.2s) e cartas de upgrade com raridade visual (*Comum*, *Raro*, *Épico*, *Evolução* e *Overclock*).
+- **Biomas Vivos com Parallax**: transição suave entre **Setor Abissal** (0–2min), **Forja Solar** (2–4min) e **Vazio Corrompido** (4min+ / Modo Infinito).
+- **Evoluções de Armas (Sinergias)**:
+  - *Prisma Múltiplo Nv.5 + Sobrecarga de Pulso* → **Tempestade de Plasma**
+  - *Lâminas Orbitais Nv.5 + Vetor Magnético* → **Vórtice Serrilhado** (rastro de fogo)
+  - *Raio em Cadeia Nv.5 + Lente Letal* → **Juízo Elétrico** (trovões celestes com stun)
+  - *Pulso Supernova Nv.5 + Égide Regenerativa* → **Nova Sanguínea** (dreno de vida)
+- **Níveis Infinitos (Overclock)** e **Modo Infinito com Nível de Corrupção** + inimigos **Elite** (*Vampírico*, *Explosivo*, *Veloz*).
+- **Dash / Pulso EMP** (toque duplo rápido, botão `DASH` no canto inferior direito ou `Espaço`/`Shift`).
+- **Eventos Dinâmicos de Mapa**: Zona de Energia (carregue 5s para Baú garantido), Chuva de Meteoros, Lasers Varredores e Cerco em Formação.
+- **Objetos Destrutíveis**: cristais e cápsulas que derrubam **Ímã Global**, **Bomba Limpa-Tela**, **Cura** ou **Frenesi 2x (8s)**.
+- **Hangar de Naves + Ascensão**: 3 naves ilustradas (*Vanguard*, *Specter*, *Titan*), 5 upgrades permanentes até Nv.10 e sistema de **Ascensão (Prestígio)** compatível com o `localStorage` anterior (`vortex_meta_v1`).
 
 ## Desenvolvimento Local
 
@@ -27,11 +31,6 @@ npm run build
 npm run preview
 ```
 
-## Publicação no GitHub Pages
+## Deploy no GitHub Pages
 
-O repositório já inclui `.github/workflows/deploy.yml` e `base: './'` no `vite.config.ts`:
-
-1. Envie o código para o seu repositório na branch `main`.
-2. No GitHub, acesse **Settings → Pages → Build and deployment → Source** e selecione **GitHub Actions**.
-
-A cada push na branch `main`, o workflow fará o build e o deploy automático da pasta `dist/`.
+O workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) publica automaticamente a cada push na branch `main`. O Service Worker (`vortex-pwa-v2.0.0`) força limpeza de caches antigos e atualização automática no celular.

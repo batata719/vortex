@@ -37,6 +37,7 @@ export interface LightningArc {
   points: Array<{ x: number; y: number }>;
   life: number;
   maxLife: number;
+  color?: string;
 }
 
 export function spawnBurst(
@@ -52,7 +53,7 @@ export function spawnBurst(
   lifeMin = 0.22,
   lifeMax = 0.55,
 ): void {
-  const MAX_PARTICLES = 360;
+  const MAX_PARTICLES = 380;
   for (let i = 0; i < count; i++) {
     if (particles.length >= MAX_PARTICLES) {
       particles.shift();
@@ -81,8 +82,9 @@ export function spawnDamageText(
   y: number,
   damage: number,
   isCrit: boolean,
+  customColor?: string,
 ): void {
-  if (texts.length > 75) {
+  if (texts.length > 80) {
     texts.shift();
   }
   texts.push({
@@ -90,7 +92,7 @@ export function spawnDamageText(
     y: y - 10,
     vy: isCrit ? -72 : -48,
     text: isCrit ? `${damage}!` : `${damage}`,
-    color: isCrit ? '#ffe066' : '#f2f5fb',
+    color: customColor ?? (isCrit ? '#ffe066' : '#f2f5fb'),
     size: isCrit ? 18 : 13,
     life: isCrit ? 0.72 : 0.52,
     maxLife: isCrit ? 0.72 : 0.52,
@@ -155,7 +157,6 @@ export function renderEffects(
   rings: ShockwaveRing[],
   arcs: LightningArc[],
 ): void {
-  // Shockwave rings
   for (const r of rings) {
     const alpha = Math.max(0, r.life / r.maxLife);
     ctx.save();
@@ -168,14 +169,13 @@ export function renderEffects(
     ctx.restore();
   }
 
-  // Chain lightning arcs
   for (const arc of arcs) {
     if (arc.points.length < 2) continue;
     const alpha = Math.max(0, arc.life / arc.maxLife);
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = '#00f0ff';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = arc.color ?? '#00f0ff';
+    ctx.lineWidth = arc.color ? 5.5 : 4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -185,13 +185,12 @@ export function renderEffects(
     }
     ctx.stroke();
 
-    ctx.strokeStyle = '#f2feff';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
   }
 
-  // Additive neon particles
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const p of particles) {
@@ -203,7 +202,6 @@ export function renderEffects(
   }
   ctx.restore();
 
-  // Floating damage numbers
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

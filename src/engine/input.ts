@@ -7,6 +7,7 @@ export interface InputCallbacks {
   onAutoPause?: () => void;
   onToggleMute?: () => void;
   onPointerReleaseSlowMo?: () => void;
+  onDashRequest?: () => void;
 }
 
 const JOYSTICK_RADIUS = 56;
@@ -24,6 +25,9 @@ export class InputController {
   private enabled = false;
 
   private readonly keysDown = new Set<string>();
+  private lastTapAt = 0;
+  private lastTapX = 0;
+  private lastTapY = 0;
 
   constructor(viewport: CanvasViewport, callbacks: InputCallbacks) {
     this.viewport = viewport;
@@ -89,6 +93,19 @@ export class InputController {
 
     this.activePointerId = e.pointerId;
     const pos = this.viewport.clientToCanvas(e.clientX, e.clientY);
+
+    const now = performance.now();
+    const dtTap = now - this.lastTapAt;
+    const dTap = Math.hypot(pos.x - this.lastTapX, pos.y - this.lastTapY);
+    if (dtTap > 40 && dtTap <= 260 && dTap <= 52) {
+      this.callbacks.onDashRequest?.();
+      this.lastTapAt = 0;
+    } else {
+      this.lastTapAt = now;
+      this.lastTapX = pos.x;
+      this.lastTapY = pos.y;
+    }
+
     this.origin.x = pos.x;
     this.origin.y = pos.y;
     this.thumb.x = pos.x;
@@ -163,6 +180,10 @@ export class InputController {
     }
     if (e.code === 'KeyM') {
       this.callbacks.onToggleMute?.();
+      return;
+    }
+    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      this.callbacks.onDashRequest?.();
       return;
     }
     this.keysDown.add(e.code);

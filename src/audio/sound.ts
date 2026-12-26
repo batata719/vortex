@@ -420,6 +420,121 @@ export class SoundEngine {
     });
   }
 
+  public playDash(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.19);
+    this.playNoiseBurst(0.14, 2400, 0.14);
+  }
+
+  public playEvolution(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((freq, i) => {
+      const start = now + i * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.22, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(start);
+      osc.stop(start + 0.44);
+    });
+  }
+
+  public playThunder(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const gain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(180, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    sub.connect(gain);
+    gain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.25);
+    this.playNoiseBurst(0.19, 1900, 0.18);
+  }
+
+  public playPropBreak(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [980, 1460].forEach((f, idx) => {
+      const t = now + idx * 0.03;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.48, t + 0.09);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+    this.playNoiseBurst(0.08, 3200, 0.12);
+  }
+
+  public playPowerup(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [587.33, 880, 1174.66].forEach((f, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  public playEventAlert(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [660, 880].forEach((f, idx) => {
+      const t = now + idx * 0.09;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
   private playNoiseBurst(duration: number, cutoffHz: number, volume: number): void {
     const ctx = this.ready();
     if (!ctx || !this.masterGain || !this.noiseBuffer) return;

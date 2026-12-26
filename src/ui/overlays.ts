@@ -1,19 +1,35 @@
+import { getUpgradeIllustrationSvg } from '../art/cardsSvg.ts';
+import { getShipSvg } from '../art/spritesSvg.ts';
 import type { GameState, RunSummary } from '../engine/game.ts';
 import { formatTime } from '../engine/math.ts';
 import {
   PERMANENT_UPGRADES,
+  SHIP_DEFS,
   type MetaStorage,
   type PermanentUpgradeId,
+  type ShipId,
 } from '../systems/storage.ts';
-import type { UpgradeDef, UpgradeId } from '../systems/upgrades.ts';
+import type { CardRarity, UpgradeDef, UpgradeId } from '../systems/upgrades.ts';
 
 export interface OverlayActions {
   onPlay: () => void;
   onResume: () => void;
   onQuitToMenu: () => void;
+  onEnterInfinite: () => void;
+  onClaimVictory: () => void;
   onSelectUpgrade: (id: UpgradeId) => void;
   onBuyPermanentUpgrade: (id: PermanentUpgradeId) => boolean;
+  onSelectOrBuyShip: (id: ShipId) => { changed: boolean; bought: boolean };
+  onAscend: () => boolean;
 }
+
+const RARITY_LABELS: Record<CardRarity, string> = {
+  common: 'COMUM',
+  rare: 'RARO',
+  epic: 'ÉPICO',
+  evolution: '★ EVOLUÇÃO',
+  overclock: 'OVERCLOCK',
+};
 
 export class OverlayController {
   private readonly storage: MetaStorage;
@@ -22,13 +38,19 @@ export class OverlayController {
   private readonly screenHome = document.getElementById('screen-home')!;
   private readonly screenLevelUp = document.getElementById('screen-levelup')!;
   private readonly screenPause = document.getElementById('screen-pause')!;
+  private readonly screenVictory = document.getElementById('screen-victory')!;
   private readonly screenGameOver = document.getElementById('screen-gameover')!;
 
   private readonly homeFragments = document.getElementById('home-fragments')!;
+  private readonly homeAscBadge = document.getElementById('home-ascension-badge')!;
   private readonly homeBestTime = document.getElementById('home-best-time')!;
   private readonly homeBestScore = document.getElementById('home-best-score')!;
   private readonly homeBestKills = document.getElementById('home-best-kills')!;
+  private readonly shipList = document.getElementById('ship-list')!;
   private readonly shopList = document.getElementById('shop-list')!;
+  private readonly ascLevelEl = document.getElementById('asc-level')!;
+  private readonly ascDescEl = document.getElementById('asc-desc')!;
+  private readonly ascendBtn = document.getElementById('btn-ascend') as HTMLButtonElement;
 
   private readonly levelupEyebrow = document.getElementById('levelup-eyebrow')!;
   private readonly levelupTitle = document.getElementById('levelup-title')!;
@@ -36,6 +58,9 @@ export class OverlayController {
 
   private readonly pauseReason = document.getElementById('pause-reason')!;
   private readonly pauseBuild = document.getElementById('pause-build')!;
+
+  private readonly vicTime = document.getElementById('vic-time')!;
+  private readonly vicFragments = document.getElementById('vic-fragments')!;
 
   private readonly goTime = document.getElementById('go-time')!;
   private readonly goScore = document.getElementById('go-score')!;
@@ -52,19 +77,27 @@ export class OverlayController {
     document.getElementById('btn-play')?.addEventListener('click', () => this.actions.onPlay());
     document.getElementById('btn-resume')?.addEventListener('click', () => this.actions.onResume());
     document.getElementById('btn-quit')?.addEventListener('click', () => this.actions.onQuitToMenu());
+    document.getElementById('btn-enter-infinite')?.addEventListener('click', () => this.actions.onEnterInfinite());
+    document.getElementById('btn-claim-victory')?.addEventListener('click', () => this.actions.onClaimVictory());
     document.getElementById('btn-restart')?.addEventListener('click', () => this.actions.onPlay());
     document.getElementById('btn-home')?.addEventListener('click', () => this.actions.onQuitToMenu());
+    this.ascendBtn.addEventListener('click', () => {
+      if (this.actions.onAscend()) {
+        this.renderHome();
+      }
+    });
 
     this.renderHome();
   }
 
   public syncState(
     state: GameState,
-    extra?: { reason?: string; build?: Array<{ name: string; rank: number }> },
+    extra?: { reason?: string; build?: Array<{ name: string; rank: number; rarity: string }> },
   ): void {
     this.screenHome.classList.toggle('hidden', state !== 'MENU');
     this.screenLevelUp.classList.toggle('hidden', state !== 'LEVEL_UP');
     this.screenPause.classList.toggle('hidden', state !== 'PAUSED');
+    this.screenVictory.classList.toggle('hidden', state !== 'VICTORY');
     this.screenGameOver.classList.toggle('hidden', state !== 'GAME_OVER');
 
     if (state === 'MENU') {
@@ -82,6 +115,56 @@ export class OverlayController {
     this.homeBestScore.textContent = String(data.bestScore);
     this.homeBestKills.textContent = String(data.bestKills);
 
+    this.homeAscBadge.classList.toggle('hidden', data.ascensionLevel <= 0);
+    this.homeAscBadge.textContent = `★ ${data.ascensionLevel}`;
+
+    // Render 3 Illustrated Ships in Hangar
+    this.shipList.innerHTML = '';
+    for (const def of SHIP_DEFS) {
+      const unlocked = this.storage.isShipUnlocked(def.id);
+      const selected = data.selectedShip === def.id;
+      const canBuy = data.fragments >= def.unlockCost;
+
+      const card = document.createElement('div');
+      card.className = selected ? 'ship-card is-selected' : 'ship-card';
+
+      const art = document.createElement('div');
+      art.className = 'ship-art';
+      art.innerHTML = getShipSvg(def.id);
+
+      const name = document.createElement('span');
+      name.className = 'ship-name';
+      name.textContent = def.name;
+
+      const passive = document.createElement('span');
+      passive.className = 'ship-passive';
+      passive.textContent = def.passiveText;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = `ship-btn-${def.id}`;
+      if (selected) {
+        btn.className = 'ship-action-btn is-active';
+        btn.textContent = 'ATIVA';
+      } else if (unlocked) {
+        btn.className = 'ship-action-btn is-owned';
+        btn.textContent = 'USAR';
+      } else {
+        btn.className = 'ship-action-btn';
+        btn.disabled = !canBuy;
+        btn.textContent = `◆ ${def.unlockCost}`;
+      }
+
+      btn.addEventListener('click', () => {
+        const res = this.actions.onSelectOrBuyShip(def.id);
+        if (res.changed) this.renderHome();
+      });
+
+      card.append(art, name, passive, btn);
+      this.shipList.appendChild(card);
+    }
+
+    // Render 5 Permanent Upgrades
     this.shopList.innerHTML = '';
     for (const def of PERMANENT_UPGRADES) {
       const level = data.permanentUpgrades[def.id];
@@ -125,6 +208,18 @@ export class OverlayController {
       card.append(top, effect, btn);
       this.shopList.appendChild(card);
     }
+
+    // Render Ascension / Prestige panel
+    const totalLevels = this.storage.getTotalUpgradeLevels();
+    const ascCost = this.storage.getAscensionCost();
+    const canAsc = this.storage.canAscend();
+    this.ascLevelEl.textContent = String(data.ascensionLevel);
+    this.ascDescEl.textContent =
+      totalLevels < 5
+        ? `Compre ${5 - totalLevels} níveis na loja para liberar Ascensão.`
+        : `Reinicia loja por +25% FRAG, +15% Dano e +15% HP permanentes.`;
+    this.ascendBtn.disabled = !canAsc;
+    this.ascendBtn.textContent = `◆ ${ascCost}`;
   }
 
   public showUpgradePicker(
@@ -132,13 +227,19 @@ export class OverlayController {
     source: 'level' | 'chest',
     ranks: Partial<Record<UpgradeId, number>>,
   ): void {
-    // Prevent accidental instant pick if player was dragging when level-up occurred
     this.upgradeGuardUntil = performance.now() + 220;
 
-    this.levelupEyebrow.textContent =
-      source === 'chest' ? 'BAÚ DO CHEFE' : 'SUBIU DE NÍVEL';
-    this.levelupTitle.textContent =
-      source === 'chest' ? 'Relíquia Desbloqueada' : 'Escolha um Upgrade';
+    const hasEvo = options.some((o) => o.rarity === 'evolution');
+    this.levelupEyebrow.textContent = hasEvo
+      ? 'EVOLUÇÃO DISPONÍVEL'
+      : source === 'chest'
+        ? 'BAÚ DO CHEFE'
+        : 'SUBIU DE NÍVEL';
+    this.levelupTitle.textContent = hasEvo
+      ? 'Desperte sua Arma!'
+      : source === 'chest'
+        ? 'Relíquia Desbloqueada'
+        : 'Escolha um Upgrade';
 
     this.upgradeCards.innerHTML = '';
     options.forEach((def, idx) => {
@@ -148,35 +249,51 @@ export class OverlayController {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = `upgrade-card-${idx}`;
-      btn.className = 'upgrade-card';
+      btn.className = `upgrade-card rarity-${def.rarity}`;
 
-      const icon = document.createElement('div');
-      icon.className = 'upgrade-icon';
-      icon.style.color = def.accent;
-      icon.textContent = def.symbol;
+      const art = document.createElement('div');
+      art.className = 'upgrade-art';
+      art.innerHTML = getUpgradeIllustrationSvg(def.id);
 
       const body = document.createElement('div');
       body.className = 'upgrade-body';
 
-      const top = document.createElement('div');
-      top.className = 'upgrade-top';
+      const metaRow = document.createElement('div');
+      metaRow.className = 'upgrade-meta-row';
+
+      const pill = document.createElement('span');
+      pill.className = `rarity-pill rarity-${def.rarity}`;
+      pill.textContent = RARITY_LABELS[def.rarity];
+
+      const rank = document.createElement('span');
+      rank.className = 'upgrade-rank';
+      rank.textContent =
+        def.rarity === 'evolution'
+          ? 'MÁXIMO'
+          : def.rarity === 'overclock'
+            ? `∞ #${nextRank}`
+            : `NV ${currentRank} → ${nextRank}`;
+
+      metaRow.append(pill, rank);
 
       const name = document.createElement('span');
       name.className = 'upgrade-name';
       name.textContent = def.name;
 
-      const rank = document.createElement('span');
-      rank.className = 'upgrade-rank';
-      rank.textContent = `NV ${currentRank} → ${nextRank}`;
-
-      top.append(name, rank);
-
       const desc = document.createElement('p');
       desc.className = 'upgrade-desc';
       desc.textContent = def.getDescription(nextRank);
 
-      body.append(top, desc);
-      btn.append(icon, body);
+      body.append(metaRow, name, desc);
+
+      if (def.synergyHint) {
+        const syn = document.createElement('span');
+        syn.className = 'upgrade-synergy';
+        syn.textContent = def.synergyHint;
+        body.appendChild(syn);
+      }
+
+      btn.append(art, body);
 
       btn.addEventListener('click', () => {
         if (performance.now() < this.upgradeGuardUntil) return;
@@ -187,6 +304,11 @@ export class OverlayController {
     });
   }
 
+  public showVictory(summary: RunSummary): void {
+    this.vicTime.textContent = formatTime(summary.timeSec);
+    this.vicFragments.textContent = `+${summary.fragmentsEarned}`;
+  }
+
   public showGameOver(summary: RunSummary): void {
     this.goTime.textContent = formatTime(summary.timeSec);
     this.goScore.textContent = String(summary.score);
@@ -195,12 +317,13 @@ export class OverlayController {
     this.goRecordNote.classList.toggle('hidden', !summary.isNewRecord);
   }
 
-  private renderBuildSummary(build: Array<{ name: string; rank: number }>): void {
+  private renderBuildSummary(build: Array<{ name: string; rank: number; rarity: string }>): void {
     this.pauseBuild.innerHTML = '';
     for (const item of build) {
       const tag = document.createElement('span');
-      tag.className = 'build-tag';
-      tag.textContent = `${item.name} · ${item.rank}`;
+      tag.className = item.rarity === 'evolution' ? 'build-tag is-evo' : 'build-tag';
+      tag.textContent =
+        item.rarity === 'evolution' ? `★ ${item.name}` : `${item.name} · ${item.rank}`;
       this.pauseBuild.appendChild(tag);
     }
   }

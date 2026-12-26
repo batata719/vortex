@@ -10,7 +10,7 @@
     <meta name="background-color" content="#07070c" />
     <meta
       name="description"
-      content="VORTEX é um arcade roguelite minimalista de 1 dedo otimizado para jogar na vertical no celular."
+      content="VORTEX 2.0 — Arcade Roguelite ilustrado de 1 dedo com evoluções de armas, eventos dinâmicos e naves desbloqueáveis."
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -27,7 +27,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap"
       rel="stylesheet"
     />
-    <title>VORTEX — Arcade Roguelite de 1 Dedo</title>
+    <title>VORTEX 2.0 — Arcade Roguelite de 1 Dedo</title>
   </head>
   <body>
     <main id="app-shell">
@@ -52,7 +52,10 @@
             </div>
           </div>
 
-          <div id="hud-timer" class="hud-timer">00:00</div>
+          <div class="hud-center-meta">
+            <div id="hud-timer" class="hud-timer">00:00</div>
+            <div id="hud-sector" class="hud-sector">SETOR ABISSAL</div>
+          </div>
 
           <div class="hud-cluster hud-cluster-right">
             <button
@@ -92,6 +95,11 @@
           <span id="hud-hp-text" class="hud-hp-text">100/100</span>
         </div>
 
+        <div class="hud-pills-row">
+          <span id="hud-event-pill" class="hud-event-pill hidden"></span>
+          <span id="hud-frenzy-pill" class="hud-frenzy-pill hidden">FRENESI 2X</span>
+        </div>
+
         <div id="boss-banner" class="boss-banner hidden">
           <div class="boss-banner-meta">
             <span id="boss-name" class="boss-name">NÚCLEO ABISSAL</span>
@@ -105,66 +113,127 @@
         <div id="hud-toast" class="hud-toast hidden"></div>
       </header>
 
-      <!-- Home / Meta-Progression Screen -->
+      <!-- Boss Portrait Slide-In Banner (2.2s) -->
+      <aside id="boss-intro-banner" class="boss-intro-banner hidden" aria-live="assertive">
+        <div id="boss-intro-portrait" class="boss-intro-portrait"></div>
+        <div class="boss-intro-copy">
+          <span class="boss-intro-alert">ALERTA DE CHEFE</span>
+          <strong id="boss-intro-name" class="boss-intro-name">NÚCLEO ABISSAL</strong>
+          <span id="boss-intro-subtitle" class="boss-intro-subtitle">Guardião da Fenda 01</span>
+        </div>
+      </aside>
+
+      <!-- Thumb Dash / EMP Active Button -->
+      <button
+        id="btn-dash"
+        class="dash-btn hidden"
+        type="button"
+        aria-label="Ativar Dash EMP (ou toque duplo)"
+      >
+        <svg class="dash-ring" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4" />
+          <circle
+            id="dash-ring-progress"
+            cx="32"
+            cy="32"
+            r="28"
+            fill="none"
+            stroke="#00f0ff"
+            stroke-width="4"
+            stroke-linecap="round"
+            stroke-dasharray="176"
+            stroke-dashoffset="0"
+          />
+        </svg>
+        <span id="dash-btn-label" class="dash-btn-label">DASH</span>
+      </button>
+
+      <!-- Home / Hangar & Meta-Progression Screen -->
       <section id="screen-home" class="overlay overlay-home">
-        <div class="home-inner">
-          <div class="home-top-bar">
-            <div class="currency-pill" aria-label="Fragmentos disponíveis">
-              <span class="currency-diamond" aria-hidden="true"></span>
-              <span id="home-fragments" class="mono">0</span>
-              <span class="currency-label">FRAG</span>
+        <div class="home-shell">
+          <div class="home-scroll">
+            <div class="home-top-bar">
+              <div class="currency-pill" aria-label="Fragmentos disponíveis">
+                <span class="currency-diamond" aria-hidden="true"></span>
+                <span id="home-fragments" class="mono">0</span>
+                <span class="currency-label">FRAG</span>
+              </div>
+              <div id="home-ascension-badge" class="ascension-badge hidden">★ 0</div>
+              <button
+                id="btn-home-mute"
+                class="icon-btn"
+                type="button"
+                aria-label="Alternar som"
+              >
+                <svg id="home-icon-sound-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7" />
+                </svg>
+                <svg id="home-icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
+                </svg>
+              </button>
             </div>
-            <button
-              id="btn-home-mute"
-              class="icon-btn"
-              type="button"
-              aria-label="Alternar som"
-            >
-              <svg id="home-icon-sound-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
-                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7" />
-              </svg>
-              <svg id="home-icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
-              </svg>
-            </button>
-          </div>
 
-          <div class="home-hero">
-            <img
-              class="home-emblem"
-              src="./icon.svg"
-              alt="Emblema VORTEX"
-              width="72"
-              height="72"
-            />
-            <h1 class="home-title">VORTEX</h1>
-            <p class="home-subtitle">Sobreviva ao enxame com um único dedo</p>
-          </div>
+            <div class="home-hero">
+              <img
+                class="home-emblem"
+                src="./icon.svg"
+                alt="Emblema VORTEX"
+                width="64"
+                height="64"
+              />
+              <h1 class="home-title">VORTEX</h1>
+              <p class="home-subtitle">Update 2.0 · Ilustrações, Evoluções &amp; Caça aos Chefes</p>
+            </div>
 
-          <div class="home-records" aria-label="Recordes pessoais">
-            <div class="record-item">
-              <span class="record-label">RECORDE</span>
-              <span id="home-best-time" class="record-value mono">00:00</span>
+            <div class="home-records" aria-label="Recordes pessoais">
+              <div class="record-item">
+                <span class="record-label">RECORDE</span>
+                <span id="home-best-time" class="record-value mono">00:00</span>
+              </div>
+              <div class="record-divider"></div>
+              <div class="record-item">
+                <span class="record-label">PONTOS</span>
+                <span id="home-best-score" class="record-value mono">0</span>
+              </div>
+              <div class="record-divider"></div>
+              <div class="record-item">
+                <span class="record-label">ABATES</span>
+                <span id="home-best-kills" class="record-value mono">0</span>
+              </div>
             </div>
-            <div class="record-divider"></div>
-            <div class="record-item">
-              <span class="record-label">PONTOS</span>
-              <span id="home-best-score" class="record-value mono">0</span>
-            </div>
-            <div class="record-divider"></div>
-            <div class="record-item">
-              <span class="record-label">ABATES</span>
-              <span id="home-best-kills" class="record-value mono">0</span>
-            </div>
-          </div>
 
-          <div class="shop-section">
-            <div class="shop-header">
-              <h2 class="shop-title">UPGRADES PERMANENTES</h2>
-              <span class="shop-hint">Salvo automaticamente</span>
+            <!-- Hangar de Naves (3 Illustrated Ships) -->
+            <div class="shop-section">
+              <div class="shop-header">
+                <h2 class="shop-title">HANGAR DE NAVES</h2>
+                <span class="shop-hint">Arma inicial única</span>
+              </div>
+              <div id="ship-list" class="ship-grid"></div>
             </div>
-            <div id="shop-list" class="shop-grid"></div>
+
+            <!-- Upgrades Permanentes (5 items up to Lv.10) -->
+            <div class="shop-section">
+              <div class="shop-header">
+                <h2 class="shop-title">UPGRADES PERMANENTES</h2>
+                <span class="shop-hint">Salvo automaticamente</span>
+              </div>
+              <div id="shop-list" class="shop-grid"></div>
+            </div>
+
+            <!-- Sistema de Ascensão / Prestígio -->
+            <div id="ascension-panel" class="ascension-panel">
+              <div class="ascension-copy">
+                <strong class="ascension-title">ASCENSÃO ★ <span id="asc-level">0</span></strong>
+                <p id="asc-desc" class="ascension-desc">
+                  Reinicia upgrades por +25% FRAG, +15% Dano e +15% HP permanentes.
+                </p>
+              </div>
+              <button id="btn-ascend" class="ascend-btn" type="button" disabled>
+                ASCENDER
+              </button>
+            </div>
           </div>
 
           <div class="home-cta">
@@ -172,13 +241,13 @@
               JOGAR AGORA
             </button>
             <p class="control-tip">
-              Toque e arraste em qualquer ponto · PC: mouse ou WASD
+              Arraste para mover · Toque duplo ou botão DASH para EMP
             </p>
           </div>
         </div>
       </section>
 
-      <!-- Level-Up / Chest Upgrade Selection -->
+      <!-- Level-Up / Evolution / Overclock Selection -->
       <section id="screen-levelup" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="modal-sheet">
           <div class="modal-header">
@@ -203,6 +272,35 @@
             </button>
             <button id="btn-quit" class="btn-secondary" type="button">
               VOLTAR AO MENU
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Victory / Enter Infinite Mode Modal -->
+      <section id="screen-victory" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="modal-panel victory-panel">
+          <p class="modal-eyebrow victory-eyebrow">ARQUITETO ELIMINADO</p>
+          <h2 class="modal-title">VITÓRIA!</h2>
+          <p class="modal-subtitle">
+            Você derrotou o Chefe Principal. Deseja entrar no Modo Infinito com Inimigos Elite e Nível de Corrupção?
+          </p>
+          <div class="summary-grid">
+            <div class="summary-cell">
+              <span class="record-label">TEMPO</span>
+              <span id="vic-time" class="summary-value mono">00:00</span>
+            </div>
+            <div class="summary-cell summary-cell-gold">
+              <span class="record-label">FRAGMENTOS</span>
+              <span id="vic-fragments" class="summary-value mono">+0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-enter-infinite" class="btn-gold" type="button">
+              MODO INFINITO
+            </button>
+            <button id="btn-claim-victory" class="btn-secondary" type="button">
+              CONCLUIR E IR À LOJA
             </button>
           </div>
         </div>
@@ -244,7 +342,7 @@
               JOGAR NOVAMENTE
             </button>
             <button id="btn-home" class="btn-secondary" type="button">
-              LOJA &amp; UPGRADES
+              LOJA &amp; HANGAR
             </button>
           </div>
         </div>

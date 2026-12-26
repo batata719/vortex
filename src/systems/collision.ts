@@ -10,14 +10,17 @@ import type { Pickup } from '../entities/pickup.ts';
 import type { Player } from '../entities/player.ts';
 import type { Projectile } from '../entities/projectile.ts';
 import { clamp, distSq, randRange, WORLD_HALF_SIZE } from '../engine/math.ts';
+import type { EventCallbacks, WorldEventSystem } from './events.ts';
 
 export interface CollisionCallbacks {
   onHitSound: (isCrit: boolean) => void;
   onKillSound: () => void;
-  onBossExplosion: () => void;
+  onBossExplosion: (boss: Enemy) => void;
   onXpPickup: () => void;
   onFragmentPickup: () => void;
   onChestPickup: () => void;
+  onPowerupPickup: (label: string) => void;
+  onScreenBomb: () => void;
   onPlayerHurt: (shieldAbsorbed: boolean) => void;
   onPlayerDeath: () => void;
   onLevelUp: () => void;
@@ -37,12 +40,15 @@ export function applyDamageToEnemy(
   particles: Particle[],
   texts: FloatingText[],
   rings: ShockwaveRing[],
+  events: WorldEventSystem,
   elapsedSec: number,
+  corruptionLevel: number,
   callbacks: CollisionCallbacks,
+  forceCrit = false,
 ): void {
   if (enemy.hp <= 0) return;
 
-  const isCrit = Math.random() < player.critChance;
+  const isCrit = forceCrit || Math.random() < player.critChance;
   const finalDamage = Math.max(
     1,
     Math.round(rawDamage * (isCrit ? player.critMultiplier : 1) * randRange(0.94, 1.06)),
@@ -63,29 +69,33 @@ export function applyDamageToEnemy(
     return;
   }
 
-  // Handle Enemy Death
+  // Handle death
   player.kills += 1;
-  player.score += enemy.scoreValue;
+  player.score += Math.round(enemy.scoreValue * (1 + corruptionLevel * 0.35));
+
+  // Explosive Elite spawns delayed blast hazard
+  if (enemy.eliteModifier === 'explosive') {
+    events.queueDelayedBlast(enemy.x, enemy.y, 82, 20 + corruptionLevel * 3);
+  }
 
   if (enemy.type === 'boss') {
-    callbacks.onBossExplosion();
-    callbacks.onHitstop(0.026);
-    callbacks.onCameraShake(19, 0.55);
+    callbacks.onBossExplosion(enemy);
+    callbacks.onHitstop(0.028);
+    callbacks.onCameraShake(20, 0.58);
 
-    spawnBurst(particles, enemy.x, enemy.y, '#ff1744', 42, 70, 340, 2.5, 6.5, 0.35, 0.85);
-    spawnBurst(particles, enemy.x, enemy.y, '#ffb800', 30, 60, 290, 2.5, 5.5, 0.35, 0.78);
+    spawnBurst(particles, enemy.x, enemy.y, '#ff1744', 44, 70, 350, 2.5, 6.5, 0.35, 0.85);
+    spawnBurst(particles, enemy.x, enemy.y, '#ffb800', 34, 60, 300, 2.5, 5.5, 0.35, 0.78);
     rings.push({
       x: enemy.x,
       y: enemy.y,
       radius: 18,
-      maxRadius: 210,
+      maxRadius: 240,
       color: '#ffb800',
       life: 0.55,
       maxLife: 0.55,
       lineWidth: 10,
     });
 
-    // Drop guaranteed Upgrade Chest + rich XP/Fragment shower
     pickups.push({
       kind: 'chest',
       x: enemy.x,
@@ -98,6 +108,7 @@ export function applyDamageToEnemy(
       life: 120,
     });
 
+    const fragBonus = Math.round(3 * player.fragmentMultiplier * (1 + corruptionLevel * 0.3));
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI * 2) / 6;
       pickups.push({
@@ -106,7 +117,7 @@ export function applyDamageToEnemy(
         y: enemy.y + Math.sin(a) * 26,
         vx: Math.cos(a) * 90,
         vy: Math.sin(a) * 90,
-        value: 2,
+        value: Math.max(2, fragBonus),
         magnetized: false,
         age: 0,
         life: 60,
@@ -121,7 +132,7 @@ export function applyDamageToEnemy(
         y: enemy.y + Math.sin(a) * 32,
         vx: Math.cos(a) * 110,
         vy: Math.sin(a) * 110,
-        value: 14,
+        value: 16,
         magnetized: false,
         age: 0,
         life: 60,
@@ -131,7 +142,7 @@ export function applyDamageToEnemy(
   }
 
   callbacks.onKillSound();
-  callbacks.onCameraShake(enemy.type === 'tank' ? 4.5 : 2.1, enemy.type === 'tank' ? 0.14 : 0.08);
+  callbacks.onCameraShake(enemy.type === 'tank' || enemy.eliteModifier !== 'none' ? 4.8 : 2.1, 0.1);
   spawnBurst(
     particles,
     enemy.x,
@@ -144,7 +155,7 @@ export function applyDamageToEnemy(
     4.5,
   );
 
-  // Splitter divides into 3 mini-enemies on death
+  // Splitter divides into 3 mini-splitters
   if (enemy.type === 'splitter') {
     const diff = 1 + elapsedSec / 75;
     for (let i = 0; i < 3; i++) {
@@ -161,7 +172,6 @@ export function applyDamageToEnemy(
     }
   }
 
-  // Drop XP crystal
   pickups.push({
     kind: 'xp',
     x: enemy.x,
@@ -174,15 +184,15 @@ export function applyDamageToEnemy(
     life: 45,
   });
 
-  // Chance to drop golden Fragment meta-currency
   if (Math.random() < enemy.fragmentChance) {
+    const baseVal = enemy.eliteModifier !== 'none' ? 3 : enemy.type === 'tank' ? 2 : 1;
     pickups.push({
       kind: 'fragment',
       x: enemy.x + randRange(-8, 8),
       y: enemy.y + randRange(-8, 8),
       vx: randRange(-55, 55),
       vy: randRange(-55, 55),
-      value: enemy.type === 'tank' ? 2 : 1,
+      value: Math.max(1, Math.round(baseVal * player.fragmentMultiplier * (1 + corruptionLevel * 0.25))),
       magnetized: false,
       age: 0,
       life: 55,
@@ -226,11 +236,41 @@ export function updateProjectilesAndCollisions(
   particles: Particle[],
   texts: FloatingText[],
   rings: ShockwaveRing[],
+  events: WorldEventSystem,
+  eventCallbacks: EventCallbacks,
   elapsedSec: number,
+  corruptionLevel: number,
   dt: number,
   callbacks: CollisionCallbacks,
 ): void {
-  // Update projectiles and check hits
+  // Damaging wake when player dashes through enemies
+  if (player.dashTimer > 0) {
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0 || enemy.orbitalHitCooldown > 0) continue;
+      const hitR = enemy.radius + player.radius + 14;
+      if (distSq(player.x, player.y, enemy.x, enemy.y) <= hitR * hitR) {
+        enemy.orbitalHitCooldown = 0.24;
+        applyDamageToEnemy(
+          enemy,
+          player.getEffectiveDamage() * 1.4,
+          player.dashDirX,
+          player.dashDirY,
+          320,
+          player,
+          enemies,
+          pickups,
+          particles,
+          texts,
+          rings,
+          events,
+          elapsedSec,
+          corruptionLevel,
+          callbacks,
+        );
+      }
+    }
+  }
+
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
     p.prevX = p.x;
@@ -257,8 +297,24 @@ export function updateProjectilesAndCollisions(
       continue;
     }
 
-    // Player bolt hitting enemies
     let destroyed = false;
+
+    // Hit destructible world props
+    for (const prop of events.props) {
+      if (prop.hp <= 0) continue;
+      const hitR = p.radius + prop.radius + 2;
+      if (distSq(p.x, p.y, prop.x, prop.y) <= hitR * hitR) {
+        events.damageProp(prop, p.damage, pickups, particles, eventCallbacks);
+        destroyed = true;
+        break;
+      }
+    }
+    if (destroyed) {
+      projectiles.splice(i, 1);
+      continue;
+    }
+
+    // Hit enemies
     for (const enemy of enemies) {
       if (enemy.hp <= 0 || p.hitIds.has(enemy.id)) continue;
       const hitR = p.radius + enemy.radius + 2;
@@ -277,7 +333,9 @@ export function updateProjectilesAndCollisions(
           particles,
           texts,
           rings,
+          events,
           elapsedSec,
+          corruptionLevel,
           callbacks,
         );
         if (p.pierceLeft > 0) {
@@ -289,33 +347,31 @@ export function updateProjectilesAndCollisions(
       }
     }
 
-    if (destroyed) {
-      projectiles.splice(i, 1);
-    }
+    if (destroyed) projectiles.splice(i, 1);
   }
 
-  // Contact damage from enemies to player
+  // Contact damage (Vampiric Elites heal themselves on hit!)
   for (const enemy of enemies) {
     if (enemy.hp <= 0) continue;
     const hitR = enemy.radius + player.radius - 3;
     if (distSq(enemy.x, enemy.y, player.x, player.y) <= hitR * hitR) {
       if (enemy.contactCooldown <= 0) {
         enemy.contactCooldown = 0.55;
+        if (enemy.eliteModifier === 'vampiric') {
+          enemy.hp = Math.min(enemy.maxHp, enemy.hp + Math.round(enemy.maxHp * 0.14));
+        }
         damagePlayer(player, enemy.damage, particles, rings, callbacks);
       }
     }
   }
 
-  // Remove defeated enemies
   for (let i = enemies.length - 1; i >= 0; i--) {
-    if (enemies[i].hp <= 0) {
-      enemies.splice(i, 1);
-    }
+    if (enemies[i].hp <= 0) enemies.splice(i, 1);
   }
 
-  // Update pickups & magnetic pull
+  // Update pickups & powerups
   const magnetDistSq = player.pickupRadius * player.pickupRadius;
-  const collectDistSq = (player.radius + 14) * (player.radius + 14);
+  const collectDistSq = (player.radius + 16) * (player.radius + 16);
 
   for (let i = pickups.length - 1; i >= 0; i--) {
     const item = pickups[i];
@@ -329,11 +385,17 @@ export function updateProjectilesAndCollisions(
     const dx = player.x - item.x;
     const dy = player.y - item.y;
     const dSq = dx * dx + dy * dy;
+    const isConsumable =
+      item.kind === 'chest' ||
+      item.kind === 'global_magnet' ||
+      item.kind === 'screen_bomb' ||
+      item.kind === 'heal_core' ||
+      item.kind === 'frenzy';
 
-    if (item.kind !== 'chest' && (item.magnetized || dSq <= magnetDistSq)) {
+    if (!isConsumable && (item.magnetized || dSq <= magnetDistSq)) {
       item.magnetized = true;
       const d = Math.sqrt(dSq) || 1;
-      const pullSpeed = 360 + Math.min(340, item.age * 160);
+      const pullSpeed = 380 + Math.min(420, item.age * 165);
       item.vx = (dx / d) * pullSpeed;
       item.vy = (dy / d) * pullSpeed;
     } else {
@@ -348,8 +410,7 @@ export function updateProjectilesAndCollisions(
     if (dSq <= collectDistSq) {
       pickups.splice(i, 1);
       if (item.kind === 'xp') {
-        const gained = item.value * player.xpMultiplier;
-        player.xp += gained;
+        player.xp += item.value * player.xpMultiplier;
         player.score += Math.round(item.value * 2);
         spawnBurst(particles, player.x, player.y, '#22ffa8', 4, 40, 120, 1.5, 3, 0.16, 0.34);
         callbacks.onXpPickup();
@@ -357,14 +418,14 @@ export function updateProjectilesAndCollisions(
         if (player.xp >= player.xpToNext) {
           player.xp -= player.xpToNext;
           player.level += 1;
-          player.xpToNext = Math.round(player.xpToNext * 1.28 + 8);
-          spawnBurst(particles, player.x, player.y, '#22ffa8', 20, 90, 260, 2, 4.5, 0.25, 0.58);
+          player.xpToNext = Math.round(player.xpToNext * 1.27 + 8);
+          spawnBurst(particles, player.x, player.y, '#22ffa8', 22, 90, 260, 2, 4.5, 0.25, 0.58);
           spawnBurst(particles, player.x, player.y, '#00f0ff', 14, 70, 220, 2, 4, 0.25, 0.52);
           rings.push({
             x: player.x,
             y: player.y,
             radius: 10,
-            maxRadius: 155,
+            maxRadius: 165,
             color: '#22ffa8',
             life: 0.42,
             maxLife: 0.42,
@@ -392,12 +453,30 @@ export function updateProjectilesAndCollisions(
           lineWidth: 7,
         });
         callbacks.onChestPickup();
+      } else if (item.kind === 'global_magnet') {
+        for (const other of pickups) {
+          if (other.kind === 'xp' || other.kind === 'fragment') {
+            other.magnetized = true;
+          }
+        }
+        callbacks.onPowerupPickup('ÍMÃ GLOBAL ATIVADO!');
+      } else if (item.kind === 'screen_bomb') {
+        callbacks.onScreenBomb();
+        callbacks.onPowerupPickup('BOMBA LIMPA-TELA!');
+      } else if (item.kind === 'heal_core') {
+        player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.45));
+        spawnBurst(particles, player.x, player.y, '#22ffa8', 18, 60, 190);
+        callbacks.onPowerupPickup('CURA +45% HP!');
+      } else if (item.kind === 'frenzy') {
+        player.frenzyTimer = 8;
+        spawnBurst(particles, player.x, player.y, '#ffe066', 20, 70, 210);
+        callbacks.onPowerupPickup('FRENESI · DANO 2X (8s)!');
       }
     }
   }
 }
 
-function damagePlayer(
+export function damagePlayer(
   player: Player,
   damage: number,
   particles: Particle[],

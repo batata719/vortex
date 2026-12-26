@@ -1,3 +1,4 @@
+import type { SpriteAtlas } from '../art/atlas.ts';
 import { clamp, WORLD_HALF_SIZE } from '../engine/math.ts';
 
 export type EnemyType =
@@ -8,12 +9,14 @@ export type EnemyType =
   | 'mini_splitter'
   | 'boss';
 
+export type EliteModifier = 'none' | 'vampiric' | 'explosive' | 'swift';
 export type DashState = 'chase' | 'telegraph' | 'dashing' | 'cooldown';
 
 export interface Enemy {
   id: number;
   type: EnemyType;
   name?: string;
+  subtitle?: string;
   x: number;
   y: number;
   vx: number;
@@ -31,9 +34,14 @@ export interface Enemy {
   knockResist: number;
   color: string;
   angle: number;
+  animPhase: number;
   hitFlashTimer: number;
   contactCooldown: number;
   orbitalHitCooldown: number;
+  stunTimer: number;
+
+  // Elite Corruption modifier
+  eliteModifier: EliteModifier;
 
   // Dasher state machine
   dashState: DashState;
@@ -45,13 +53,14 @@ export interface Enemy {
   bossPatternTimer: number;
   bossRingToggle: boolean;
   bossTier: number;
+  isMainBoss: boolean;
 }
 
-const BOSS_NAMES = [
-  'NÚCLEO ABISSAL',
-  'TITÃ DE PLASMA',
-  'ARQUITETO VORTEX',
-  'OMEGA SINGULAR',
+const BOSS_META = [
+  { name: 'NÚCLEO ABISSAL', subtitle: 'Guardião da Fenda 01' },
+  { name: 'TITÃ DA FORJA', subtitle: 'Sentinela Solar 02' },
+  { name: 'ARQUITETO DO VÓRTICE', subtitle: 'Chefe Principal · Núcleo Omega' },
+  { name: 'EMISSÁRIO CORROMPIDO', subtitle: 'Ameaça do Modo Infinito' },
 ];
 
 let nextEnemyId = 1;
@@ -62,6 +71,7 @@ export function createEnemy(
   y: number,
   difficultyScale: number,
   bossTier = 1,
+  eliteModifier: EliteModifier = 'none',
 ): Enemy {
   const id = nextEnemyId++;
   const base: Enemy = {
@@ -73,20 +83,23 @@ export function createEnemy(
     vy: 0,
     knockVx: 0,
     knockVy: 0,
-    radius: 12,
+    radius: 13,
     hp: 24,
     maxHp: 24,
     speed: 100,
     damage: 12,
-    xpValue: 4,
+    xpValue: 5,
     scoreValue: 15,
     fragmentChance: 0.16,
     knockResist: 0.1,
     color: '#ff3355',
     angle: 0,
+    animPhase: Math.random() * Math.PI * 2,
     hitFlashTimer: 0,
     contactCooldown: 0,
     orbitalHitCooldown: 0,
+    stunTimer: 0,
+    eliteModifier,
     dashState: 'chase',
     dashTimer: 0,
     dashDirX: 1,
@@ -94,25 +107,26 @@ export function createEnemy(
     bossPatternTimer: 2.2,
     bossRingToggle: false,
     bossTier,
+    isMainBoss: false,
   };
 
   switch (type) {
     case 'swarmer':
-      base.radius = 11;
+      base.radius = 12;
       base.maxHp = Math.round(22 * difficultyScale);
       base.hp = base.maxHp;
       base.speed = 118 + Math.min(48, (difficultyScale - 1) * 18);
       base.damage = 10;
       base.xpValue = 5;
       base.scoreValue = 15;
-      base.fragmentChance = 0.16;
+      base.fragmentChance = 0.18;
       base.knockResist = 0.05;
       base.color = '#ff3355';
       break;
 
     case 'tank':
-      base.radius = 22;
-      base.maxHp = Math.round(135 * difficultyScale);
+      base.radius = 23;
+      base.maxHp = Math.round(138 * difficultyScale);
       base.hp = base.maxHp;
       base.speed = 58 + Math.min(20, (difficultyScale - 1) * 8);
       base.damage = 22;
@@ -124,8 +138,8 @@ export function createEnemy(
       break;
 
     case 'dasher':
-      base.radius = 13;
-      base.maxHp = Math.round(46 * difficultyScale);
+      base.radius = 14;
+      base.maxHp = Math.round(48 * difficultyScale);
       base.hp = base.maxHp;
       base.speed = 92;
       base.damage = 18;
@@ -138,20 +152,20 @@ export function createEnemy(
       break;
 
     case 'splitter':
-      base.radius = 17;
-      base.maxHp = Math.round(62 * difficultyScale);
+      base.radius = 18;
+      base.maxHp = Math.round(64 * difficultyScale);
       base.hp = base.maxHp;
       base.speed = 76;
       base.damage = 14;
       base.xpValue = 9;
       base.scoreValue = 40;
-      base.fragmentChance = 0.3;
+      base.fragmentChance = 0.32;
       base.knockResist = 0.3;
       base.color = '#c8ff2e';
       break;
 
     case 'mini_splitter':
-      base.radius = 8.5;
+      base.radius = 9.5;
       base.maxHp = Math.round(16 * difficultyScale);
       base.hp = base.maxHp;
       base.speed = 138;
@@ -163,20 +177,39 @@ export function createEnemy(
       base.color = '#e0ff66';
       break;
 
-    case 'boss':
-      base.name = BOSS_NAMES[(bossTier - 1) % BOSS_NAMES.length];
-      base.radius = 38;
-      base.maxHp = Math.round(880 * Math.pow(1.55, bossTier - 1));
+    case 'boss': {
+      const meta = BOSS_META[Math.min(bossTier - 1, BOSS_META.length - 1)];
+      base.name = meta.name;
+      base.subtitle = meta.subtitle;
+      base.isMainBoss = bossTier === 3;
+      base.radius = bossTier >= 3 ? 46 : 40;
+      base.maxHp = Math.round(860 * Math.pow(1.52, bossTier - 1));
       base.hp = base.maxHp;
-      base.speed = 68 + Math.min(28, (bossTier - 1) * 7);
+      base.speed = 68 + Math.min(30, (bossTier - 1) * 7);
       base.damage = 28 + (bossTier - 1) * 4;
-      base.xpValue = 75;
+      base.xpValue = 80;
       base.scoreValue = 500 * bossTier;
       base.fragmentChance = 1;
       base.knockResist = 0.96;
       base.color = '#ff1744';
       base.bossPatternTimer = 2.0;
       break;
+    }
+  }
+
+  // Apply Elite modifier scaling
+  if (eliteModifier !== 'none' && type !== 'boss') {
+    base.radius = Math.round(base.radius * 1.28);
+    base.maxHp = Math.round(base.maxHp * 2.5);
+    base.hp = base.maxHp;
+    base.damage = Math.round(base.damage * 1.35);
+    base.xpValue = Math.round(base.xpValue * 2.4);
+    base.scoreValue = Math.round(base.scoreValue * 2.6);
+    base.fragmentChance = 1;
+    base.knockResist = Math.min(0.92, base.knockResist + 0.35);
+    if (eliteModifier === 'swift') {
+      base.speed *= 1.42;
+    }
   }
 
   return base;
@@ -204,10 +237,21 @@ export function updateEnemy(
   dt: number,
   callbacks: EnemyUpdateCallbacks,
 ): void {
+  enemy.animPhase += dt * 7;
   if (enemy.hitFlashTimer > 0) enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
   if (enemy.contactCooldown > 0) enemy.contactCooldown = Math.max(0, enemy.contactCooldown - dt);
   if (enemy.orbitalHitCooldown > 0) {
     enemy.orbitalHitCooldown = Math.max(0, enemy.orbitalHitCooldown - dt);
+  }
+
+  if (enemy.stunTimer > 0) {
+    enemy.stunTimer = Math.max(0, enemy.stunTimer - dt);
+    const decay = Math.exp(-9 * dt);
+    enemy.knockVx *= decay;
+    enemy.knockVy *= decay;
+    enemy.x += enemy.knockVx * dt;
+    enemy.y += enemy.knockVy * dt;
+    return;
   }
 
   const dx = playerX - enemy.x;
@@ -262,11 +306,11 @@ export function updateEnemy(
   } else if (enemy.type === 'boss') {
     enemy.vx = dirX * enemy.speed;
     enemy.vy = dirY * enemy.speed;
-    enemy.angle += dt * 1.15;
+    enemy.angle += dt * 0.9;
 
     enemy.bossPatternTimer -= dt;
     if (enemy.bossPatternTimer <= 0) {
-      const count = 10 + Math.min(8, (enemy.bossTier - 1) * 2);
+      const count = 10 + Math.min(10, (enemy.bossTier - 1) * 2);
       const offset = enemy.bossRingToggle ? Math.PI / count : 0;
       enemy.bossRingToggle = !enemy.bossRingToggle;
       callbacks.onBossAttack({
@@ -275,24 +319,23 @@ export function updateEnemy(
         y: enemy.y,
         count,
         angleOffset: offset,
-        speed: 195 + Math.min(80, (enemy.bossTier - 1) * 18),
-        damage: 15 + Math.min(10, (enemy.bossTier - 1) * 2),
+        speed: 195 + Math.min(90, (enemy.bossTier - 1) * 18),
+        damage: 15 + Math.min(12, (enemy.bossTier - 1) * 2),
       });
-      enemy.bossPatternTimer = Math.max(1.85, 2.75 - (enemy.bossTier - 1) * 0.2);
+      enemy.bossPatternTimer = Math.max(1.75, 2.75 - (enemy.bossTier - 1) * 0.2);
     }
   } else {
     enemy.vx = dirX * enemy.speed;
     enemy.vy = dirY * enemy.speed;
     if (enemy.type === 'tank') {
-      enemy.angle += dt * 0.65;
+      enemy.angle += dt * 0.55;
     } else if (enemy.type === 'splitter' || enemy.type === 'mini_splitter') {
-      enemy.angle += dt * (enemy.type === 'splitter' ? 1.8 : 4.2);
+      enemy.angle += dt * (enemy.type === 'splitter' ? 1.6 : 4.1);
     } else {
       enemy.angle = Math.atan2(dirY, dirX);
     }
   }
 
-  // Decay knockback
   const decay = Math.exp(-9 * dt);
   enemy.knockVx *= decay;
   enemy.knockVy *= decay;
@@ -305,134 +348,101 @@ export function updateEnemy(
   enemy.y = clamp(enemy.y, -limit, limit);
 }
 
-export function renderEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, timeSec: number): void {
+export function renderEnemy(
+  ctx: CanvasRenderingContext2D,
+  enemy: Enemy,
+  atlas: SpriteAtlas,
+  timeSec: number,
+): void {
   const isFlash = enemy.hitFlashTimer > 0;
   ctx.save();
 
-  // Dasher red laser telegraph line drawn before body
+  // Elite corruption glowing aura
+  if (enemy.eliteModifier !== 'none') {
+    const auraColor =
+      enemy.eliteModifier === 'vampiric'
+        ? '#ff2a55'
+        : enemy.eliteModifier === 'explosive'
+          ? '#ffb800'
+          : '#00f0ff';
+    const pulse = 1 + 0.14 * Math.sin(timeSec * 8 + enemy.id);
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y, enemy.radius * 1.42 * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = auraColor;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Dasher red laser telegraph + charging aura
   if (enemy.type === 'dasher' && enemy.dashState === 'telegraph') {
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 36);
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 30, 66, ${0.42 + pulse * 0.45})`;
-    ctx.lineWidth = 2.5 + pulse * 1.5;
+    ctx.strokeStyle = `rgba(255, 30, 66, ${0.46 + pulse * 0.48})`;
+    ctx.lineWidth = 2.5 + pulse * 1.8;
     ctx.setLineDash([12, 8]);
     ctx.beginPath();
     ctx.moveTo(enemy.x, enemy.y);
-    ctx.lineTo(enemy.x + enemy.dashDirX * 260, enemy.y + enemy.dashDirY * 260);
+    ctx.lineTo(enemy.x + enemy.dashDirX * 280, enemy.y + enemy.dashDirY * 280);
     ctx.stroke();
     ctx.restore();
+    atlas.draw(ctx, 'enemy_dasher_aura', enemy.x, enemy.y, enemy.radius * 3.8, enemy.radius * 3.8, enemy.angle, false, 0.85);
   }
 
-  ctx.translate(enemy.x, enemy.y);
-  ctx.rotate(enemy.angle);
-
-  const fill = isFlash ? '#ffffff' : enemy.color;
+  const size = enemy.radius * 2.55;
 
   if (enemy.type === 'swarmer') {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.moveTo(enemy.radius + 3, 0);
-    ctx.lineTo(-enemy.radius, -enemy.radius * 0.78);
-    ctx.lineTo(-enemy.radius * 0.5, 0);
-    ctx.lineTo(-enemy.radius, enemy.radius * 0.78);
-    ctx.closePath();
-    ctx.fill();
+    const frameKey = Math.floor(enemy.animPhase) % 2 === 0 ? 'enemy_swarmer_a' : 'enemy_swarmer_b';
+    atlas.draw(ctx, frameKey, enemy.x, enemy.y, size, size, enemy.angle, isFlash, 1);
   } else if (enemy.type === 'tank') {
-    drawPolygon(ctx, 6, enemy.radius, fill);
-    if (!isFlash) {
-      ctx.strokeStyle = '#ffd1a3';
-      ctx.lineWidth = 2.5;
-      drawPolygonStroke(ctx, 6, enemy.radius * 0.62);
-    }
+    const damaged = enemy.hp <= enemy.maxHp * 0.55;
+    atlas.draw(
+      ctx,
+      damaged ? 'enemy_tank_cracked' : 'enemy_tank_intact',
+      enemy.x,
+      enemy.y,
+      enemy.radius * 2.38,
+      enemy.radius * 2.38,
+      enemy.angle,
+      isFlash,
+      1,
+    );
   } else if (enemy.type === 'dasher') {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.moveTo(enemy.radius + 5, 0);
-    ctx.lineTo(0, -enemy.radius * 0.85);
-    ctx.lineTo(-enemy.radius, 0);
-    ctx.lineTo(0, enemy.radius * 0.85);
-    ctx.closePath();
-    ctx.fill();
-    if (!isFlash) {
-      ctx.fillStyle = '#ffe5ea';
-      ctx.beginPath();
-      ctx.arc(2, 0, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (enemy.type === 'splitter' || enemy.type === 'mini_splitter') {
-    ctx.fillStyle = fill;
-    drawPolygon(ctx, 3, enemy.radius, fill);
-    if (!isFlash && enemy.type === 'splitter') {
-      ctx.rotate(Math.PI);
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 2;
-      drawPolygonStroke(ctx, 3, enemy.radius * 0.62);
-    }
+    atlas.draw(ctx, 'enemy_dasher', enemy.x, enemy.y, enemy.radius * 2.75, enemy.radius * 2.75, enemy.angle, isFlash, 1);
+  } else if (enemy.type === 'splitter') {
+    atlas.draw(ctx, 'enemy_splitter', enemy.x, enemy.y, enemy.radius * 2.35, enemy.radius * 2.35, enemy.angle, isFlash, 1);
+  } else if (enemy.type === 'mini_splitter') {
+    atlas.draw(ctx, 'enemy_mini_splitter', enemy.x, enemy.y, enemy.radius * 2.6, enemy.radius * 2.6, enemy.angle, isFlash, 1);
   } else if (enemy.type === 'boss') {
-    // Pulsing outer menace aura
-    const auraR = enemy.radius * (1.45 + 0.08 * Math.sin(timeSec * 6));
-    const aura = ctx.createRadialGradient(0, 0, enemy.radius * 0.4, 0, 0, auraR);
-    aura.addColorStop(0, isFlash ? 'rgba(255,255,255,0.75)' : 'rgba(255,23,68,0.42)');
+    // Imposing multi-part boss with rotating weapon ring + hull + pulsing exposed core
+    const hullVariant = ((enemy.bossTier - 1) % 3) + 1;
+    const outerSize = enemy.radius * 2.95;
+    const hullSize = enemy.radius * 2.4;
+    const corePulse = 1 + 0.14 * Math.sin(timeSec * 8);
+    const coreSize = enemy.radius * 1.15 * corePulse;
+
+    const aura = ctx.createRadialGradient(enemy.x, enemy.y, enemy.radius * 0.4, enemy.x, enemy.y, enemy.radius * 1.9);
+    aura.addColorStop(0, isFlash ? 'rgba(255,255,255,0.75)' : 'rgba(255,23,68,0.44)');
     aura.addColorStop(1, 'rgba(255,23,68,0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.arc(enemy.x, enemy.y, enemy.radius * 1.9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Octagonal boss hull
-    ctx.fillStyle = isFlash ? '#ffffff' : '#1f0b12';
-    drawPolygon(ctx, 8, enemy.radius, isFlash ? '#ffffff' : '#1f0b12');
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = isFlash ? '#ffffff' : '#ff1744';
-    drawPolygonStroke(ctx, 8, enemy.radius);
+    atlas.draw(ctx, 'boss_outer_ring', enemy.x, enemy.y, outerSize, outerSize, -enemy.angle * 1.25, isFlash, 1);
+    atlas.draw(ctx, `boss_hull_${hullVariant}`, enemy.x, enemy.y, hullSize, hullSize, enemy.angle, isFlash, 1);
+    atlas.draw(ctx, 'boss_core', enemy.x, enemy.y, coreSize, coreSize, -enemy.angle * 2, isFlash, 1);
+  }
 
-    // Counter-rotating golden inner core
-    ctx.rotate(-enemy.angle * 2.2);
-    ctx.strokeStyle = isFlash ? '#ffffff' : '#ffb800';
-    ctx.lineWidth = 3;
-    drawPolygonStroke(ctx, 4, enemy.radius * 0.56);
-
-    ctx.fillStyle = isFlash ? '#ffffff' : '#ffb800';
+  // Electric stun arcs when stunned by Juízo Elétrico
+  if (enemy.stunTimer > 0) {
+    ctx.strokeStyle = '#ffe066';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, enemy.radius * 0.24, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(enemy.x, enemy.y, enemy.radius + 5, timeSec * 12, timeSec * 12 + Math.PI * 1.1);
+    ctx.stroke();
   }
 
   ctx.restore();
-}
-
-function drawPolygon(
-  ctx: CanvasRenderingContext2D,
-  sides: number,
-  radius: number,
-  color: string,
-): void {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = (i * Math.PI * 2) / sides;
-    const px = Math.cos(a) * radius;
-    const py = Math.sin(a) * radius;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawPolygonStroke(
-  ctx: CanvasRenderingContext2D,
-  sides: number,
-  radius: number,
-): void {
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = (i * Math.PI * 2) / sides;
-    const px = Math.cos(a) * radius;
-    const py = Math.sin(a) * radius;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.stroke();
 }
