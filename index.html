@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07070c" />
+    <meta name="background-color" content="#07070c" />
+    <meta
+      name="description"
+      content="VORTEX é um arcade roguelite minimalista de 1 dedo otimizado para jogar na vertical no celular."
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="VORTEX" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>VORTEX — Arcade Roguelite de 1 Dedo</title>
+  </head>
+  <body>
+    <main id="app-shell">
+      <canvas id="game-canvas" aria-label="Arena do jogo VORTEX"></canvas>
+
+      <!-- Active Gameplay HUD -->
+      <header id="hud" class="hud hidden" aria-live="polite">
+        <div class="hud-xp-track" aria-label="Experiência">
+          <div id="hud-xp-fill" class="hud-xp-fill"></div>
+        </div>
+
+        <div class="hud-row">
+          <div class="hud-cluster hud-cluster-left">
+            <span id="hud-level" class="hud-chip hud-level">NV 1</span>
+            <div class="hud-stat">
+              <span class="hud-stat-label">ABATES</span>
+              <span id="hud-kills" class="hud-stat-value">0</span>
+            </div>
+            <div class="hud-stat hud-stat-gold">
+              <span class="hud-stat-label">FRAG</span>
+              <span id="hud-fragments" class="hud-stat-value">0</span>
+            </div>
+          </div>
+
+          <div id="hud-timer" class="hud-timer">00:00</div>
+
+          <div class="hud-cluster hud-cluster-right">
+            <button
+              id="btn-mute"
+              class="icon-btn"
+              type="button"
+              aria-label="Alternar som"
+              aria-pressed="false"
+            >
+              <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.8 5.2a9.5 9.5 0 0 1 0 13.6" />
+              </svg>
+              <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
+              </svg>
+            </button>
+            <button
+              id="btn-pause"
+              class="icon-btn"
+              type="button"
+              aria-label="Pausar jogo"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+                <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-hp-row">
+          <div class="hud-hp-track" aria-label="Vida">
+            <div id="hud-hp-fill" class="hud-hp-fill"></div>
+            <div id="hud-shield-fill" class="hud-shield-fill"></div>
+          </div>
+          <span id="hud-hp-text" class="hud-hp-text">100/100</span>
+        </div>
+
+        <div id="boss-banner" class="boss-banner hidden">
+          <div class="boss-banner-meta">
+            <span id="boss-name" class="boss-name">NÚCLEO ABISSAL</span>
+            <span id="boss-hp-text" class="boss-hp-text">0/0</span>
+          </div>
+          <div class="boss-hp-track">
+            <div id="boss-hp-fill" class="boss-hp-fill"></div>
+          </div>
+        </div>
+
+        <div id="hud-toast" class="hud-toast hidden"></div>
+      </header>
+
+      <!-- Home / Meta-Progression Screen -->
+      <section id="screen-home" class="overlay overlay-home">
+        <div class="home-inner">
+          <div class="home-top-bar">
+            <div class="currency-pill" aria-label="Fragmentos disponíveis">
+              <span class="currency-diamond" aria-hidden="true"></span>
+              <span id="home-fragments" class="mono">0</span>
+              <span class="currency-label">FRAG</span>
+            </div>
+            <button
+              id="btn-home-mute"
+              class="icon-btn"
+              type="button"
+              aria-label="Alternar som"
+            >
+              <svg id="home-icon-sound-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7" />
+              </svg>
+              <svg id="home-icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="home-hero">
+            <img
+              class="home-emblem"
+              src="./icon.svg"
+              alt="Emblema VORTEX"
+              width="72"
+              height="72"
+            />
+            <h1 class="home-title">VORTEX</h1>
+            <p class="home-subtitle">Sobreviva ao enxame com um único dedo</p>
+          </div>
+
+          <div class="home-records" aria-label="Recordes pessoais">
+            <div class="record-item">
+              <span class="record-label">RECORDE</span>
+              <span id="home-best-time" class="record-value mono">00:00</span>
+            </div>
+            <div class="record-divider"></div>
+            <div class="record-item">
+              <span class="record-label">PONTOS</span>
+              <span id="home-best-score" class="record-value mono">0</span>
+            </div>
+            <div class="record-divider"></div>
+            <div class="record-item">
+              <span class="record-label">ABATES</span>
+              <span id="home-best-kills" class="record-value mono">0</span>
+            </div>
+          </div>
+
+          <div class="shop-section">
+            <div class="shop-header">
+              <h2 class="shop-title">UPGRADES PERMANENTES</h2>
+              <span class="shop-hint">Salvo automaticamente</span>
+            </div>
+            <div id="shop-list" class="shop-grid"></div>
+          </div>
+
+          <div class="home-cta">
+            <button id="btn-play" class="btn-primary" type="button">
+              JOGAR AGORA
+            </button>
+            <p class="control-tip">
+              Toque e arraste em qualquer ponto · PC: mouse ou WASD
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level-Up / Chest Upgrade Selection -->
+      <section id="screen-levelup" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="modal-sheet">
+          <div class="modal-header">
+            <p id="levelup-eyebrow" class="modal-eyebrow">SUBIU DE NÍVEL</p>
+            <h2 id="levelup-title" class="modal-title">Escolha um Upgrade</h2>
+          </div>
+          <div id="upgrade-cards" class="upgrade-cards"></div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="screen-pause" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="modal-panel">
+          <h2 class="modal-title">PAUSADO</h2>
+          <p id="pause-reason" class="modal-subtitle">
+            Toque para retornar à arena
+          </p>
+          <div id="pause-build" class="build-list"></div>
+          <div class="modal-actions">
+            <button id="btn-resume" class="btn-primary" type="button">
+              CONTINUAR
+            </button>
+            <button id="btn-quit" class="btn-secondary" type="button">
+              VOLTAR AO MENU
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section id="screen-gameover" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="modal-panel">
+          <p id="gameover-badge" class="modal-eyebrow gameover-eyebrow">
+            FIM DE PARTIDA
+          </p>
+          <h2 class="modal-title">SISTEMA CAÍDO</h2>
+
+          <div class="summary-grid">
+            <div class="summary-cell">
+              <span class="record-label">TEMPO</span>
+              <span id="go-time" class="summary-value mono">00:00</span>
+            </div>
+            <div class="summary-cell">
+              <span class="record-label">PONTOS</span>
+              <span id="go-score" class="summary-value mono">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="record-label">ABATES</span>
+              <span id="go-kills" class="summary-value mono">0</span>
+            </div>
+            <div class="summary-cell summary-cell-gold">
+              <span class="record-label">FRAGMENTOS</span>
+              <span id="go-fragments" class="summary-value mono">+0</span>
+            </div>
+          </div>
+
+          <p id="go-record-note" class="record-note hidden">
+            Novo recorde salvo!
+          </p>
+
+          <div class="modal-actions">
+            <button id="btn-restart" class="btn-primary" type="button">
+              JOGAR NOVAMENTE
+            </button>
+            <button id="btn-home" class="btn-secondary" type="button">
+              LOJA &amp; UPGRADES
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
