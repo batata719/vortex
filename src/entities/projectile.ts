@@ -17,23 +17,27 @@ export interface Projectile {
 export function renderProjectile(ctx: CanvasRenderingContext2D, p: Projectile): void {
   ctx.save();
   if (p.isEnemy) {
-    // High-contrast radial boss projectile orb
-    const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.radius * 2.3);
-    glow.addColorStop(0, 'rgba(255, 110, 64, 0.85)');
-    glow.addColorStop(1, 'rgba(255, 23, 68, 0)');
+    // High-contrast vibrant crimson-rose enemy danger orb
+    const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.radius * 2.5);
+    glow.addColorStop(0, 'rgba(255, 30, 86, 0.88)');
+    glow.addColorStop(1, 'rgba(255, 30, 86, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 2.3, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, p.radius * 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#ff3355';
+    ctx.fillStyle = '#ff1e56';
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#fff3d6';
+    ctx.strokeStyle = '#ff85b3';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff0f5';
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, p.radius * 0.44, 0, Math.PI * 2);
     ctx.fill();
   } else {
     // Crisp cyan energy bolt with streak trail

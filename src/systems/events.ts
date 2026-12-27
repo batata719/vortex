@@ -87,8 +87,8 @@ export class WorldEventSystem {
   public fireZones: FireZone[] = [];
   public delayedBlasts: DelayedBlast[] = [];
 
-  private propSpawnTimer = 2.8;
-  private eventCooldown = 22;
+  private propSpawnTimer = 8.0;
+  private eventCooldown = 48;
   private meteorWavesLeft = 0;
   private meteorSpawnTimer = 0;
   private eventCursor = 0;
@@ -100,8 +100,8 @@ export class WorldEventSystem {
     this.lasers = [];
     this.fireZones = [];
     this.delayedBlasts = [];
-    this.propSpawnTimer = 2.8;
-    this.eventCooldown = 22;
+    this.propSpawnTimer = 8.0;
+    this.eventCooldown = 48;
     this.meteorWavesLeft = 0;
     this.meteorSpawnTimer = 0;
     this.eventCursor = 0;
@@ -225,16 +225,17 @@ export class WorldEventSystem {
     dt: number,
     callbacks: EventCallbacks,
   ): void {
-    // 1. Destructible props spawning & flash decay
+    // 1. Destructible props spawning & flash decay (gentler cap before 60s)
+    const maxProps = elapsedSec < 60 ? 3 : 5;
     this.propSpawnTimer -= dt;
-    if (this.propSpawnTimer <= 0 && this.props.length < 5) {
-      const count = this.props.length === 0 ? 2 : 1;
+    if (this.propSpawnTimer <= 0 && this.props.length < maxProps) {
+      const count = this.props.length === 0 && elapsedSec >= 60 ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const d = randRange(130, 310);
+        const d = randRange(130, 260);
         this.spawnPropNear(player.x + Math.cos(a) * d, player.y + Math.sin(a) * d);
       }
-      this.propSpawnTimer = 14;
+      this.propSpawnTimer = 15;
     }
 
     for (let i = this.props.length - 1; i >= 0; i--) {
@@ -244,11 +245,11 @@ export class WorldEventSystem {
       if (p.hp <= 0) this.props.splice(i, 1);
     }
 
-    // 2. Dynamic map events every 45–55s (first at 22s)
+    // 2. Dynamic map events every 48–58s (first at 48s, always starting with Energy Zone)
     this.eventCooldown -= dt;
     if (this.eventCooldown <= 0 && !this.energyZone && this.lasers.length === 0 && this.meteorWavesLeft === 0) {
       this.triggerNextEvent(player, enemies, elapsedSec, callbacks);
-      this.eventCooldown = randRange(45, 55);
+      this.eventCooldown = randRange(48, 58);
     }
 
     // 3. Energy Zone charge logic
@@ -521,13 +522,13 @@ export class WorldEventSystem {
   }
 
   public render(ctx: CanvasRenderingContext2D, atlas: SpriteAtlas, timeSec: number): void {
-    // Fire trails
+    // Player fire trails (solar gold + cyan plasma — distinct from red enemy hazards!)
     for (const f of this.fireZones) {
       const a = Math.max(0, f.life / f.maxLife);
       const grad = ctx.createRadialGradient(f.x, f.y, 2, f.x, f.y, f.radius);
       grad.addColorStop(0, `rgba(255, 224, 102, ${0.42 * a})`);
-      grad.addColorStop(0.6, `rgba(255, 90, 16, ${0.32 * a})`);
-      grad.addColorStop(1, 'rgba(255, 30, 0, 0)');
+      grad.addColorStop(0.6, `rgba(0, 224, 255, ${0.24 * a})`);
+      grad.addColorStop(1, 'rgba(0, 224, 255, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
@@ -552,7 +553,7 @@ export class WorldEventSystem {
       // Rotating rune outer ring
       ctx.save();
       ctx.rotate(timeSec * 0.9);
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.7)';
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.72)';
       ctx.lineWidth = 2.5;
       ctx.setLineDash([20, 14]);
       ctx.beginPath();
@@ -575,48 +576,48 @@ export class WorldEventSystem {
       ctx.restore();
     }
 
-    // Meteor ground telegraphs
+    // Meteor ground telegraphs (vibrant crimson-rose danger)
     for (const m of this.meteors) {
       const progress = 1 - m.timer / m.duration;
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 122, 26, 0.85)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ff1e56';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = `rgba(255, 68, 16, ${0.12 + progress * 0.32})`;
+      ctx.fillStyle = `rgba(255, 30, 86, ${0.14 + progress * 0.34})`;
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.radius * progress, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Explosive Elite delayed blast rings
+    // Explosive Elite delayed blast rings (vibrant crimson-rose danger)
     for (const b of this.delayedBlasts) {
       const progress = 1 - b.timer / b.duration;
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 184, 0, 0.9)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ff3b6b';
+      ctx.lineWidth = 2.8;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = `rgba(255, 184, 0, ${0.12 + progress * 0.3})`;
+      ctx.fillStyle = `rgba(255, 30, 86, ${0.14 + progress * 0.34})`;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.radius * progress, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Sweeping Lasers
+    // Sweeping Lasers (vibrant crimson-rose danger)
     for (const l of this.lasers) {
       const ex = l.originX + Math.cos(l.angle) * l.length;
       const ey = l.originY + Math.sin(l.angle) * l.length;
       ctx.save();
       if (l.warnTimer > 0) {
-        ctx.strokeStyle = `rgba(255, 42, 85, ${0.35 + 0.35 * Math.sin(timeSec * 30)})`;
+        ctx.strokeStyle = `rgba(255, 30, 86, ${0.42 + 0.4 * Math.sin(timeSec * 30)})`;
         ctx.lineWidth = 3;
         ctx.setLineDash([14, 10]);
         ctx.beginPath();

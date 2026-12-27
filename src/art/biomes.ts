@@ -103,21 +103,53 @@ export class BiomeRenderer {
     ambientSec: number,
     menuMode: boolean,
   ): void {
-    const px = menuMode ? Math.sin(ambientSec * 0.22) * 180 : camX;
-    const py = menuMode ? Math.cos(ambientSec * 0.18) * 150 : camY;
+    if (menuMode) {
+      // Serene Sanctuary backdrop with slow drifting starlight and soft nebula glow
+      const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+      sky.addColorStop(0, '#070c18');
+      sky.addColorStop(0.45, '#0b1526');
+      sky.addColorStop(1, '#050810');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      const px = Math.sin(ambientSec * 0.14) * 90;
+      const py = Math.cos(ambientSec * 0.11) * 70;
+      const set = this.layers.get('abyssal');
+      if (set) {
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        this.drawTiled(ctx, set.nebula, px * 0.25, py * 0.25, viewW, viewH);
+        ctx.restore();
+      }
+
+      ctx.save();
+      for (const d of this.dust) {
+        const driftY = d.y - ambientSec * 4.5 * d.parallax;
+        const sx = ((d.x - px * d.parallax * 0.35) % viewW + viewW) % viewW;
+        const sy = ((driftY - py * d.parallax * 0.35) % viewH + viewH) % viewH;
+        ctx.globalAlpha = d.alpha * 0.72;
+        ctx.fillStyle = d.tint === 'alt' ? '#a6f4ff' : '#dbe8f5';
+        ctx.fillRect(sx, sy, d.size, d.size);
+      }
+      ctx.restore();
+      return;
+    }
 
     const curDef = BIOME_DEFS[this.currentBiome];
     ctx.fillStyle = curDef.bgBase;
     ctx.fillRect(0, 0, viewW, viewH);
 
     if (this.transitionProgress < 1 && this.previousBiome !== this.currentBiome) {
-      this.drawBiomeSet(ctx, this.previousBiome, px, py, viewW, viewH, 1 - this.transitionProgress);
-      this.drawBiomeSet(ctx, this.currentBiome, px, py, viewW, viewH, this.transitionProgress);
+      this.drawBiomeSet(ctx, this.previousBiome, camX, camY, viewW, viewH, 1 - this.transitionProgress);
+      this.drawBiomeSet(ctx, this.currentBiome, camX, camY, viewW, viewH, this.transitionProgress);
     } else {
-      this.drawBiomeSet(ctx, this.currentBiome, px, py, viewW, viewH, 1);
+      this.drawBiomeSet(ctx, this.currentBiome, camX, camY, viewW, viewH, 1);
     }
 
-    // Drifting ambient dust specks across parallax planes
+    // Subtle darkening/desaturating veil during combat so entities and red hazards pop clearly
+    ctx.fillStyle = 'rgba(5, 7, 12, 0.44)';
+    ctx.fillRect(0, 0, viewW, viewH);
+
     const dustColor =
       this.currentBiome === 'solar'
         ? '#ffd080'
@@ -127,9 +159,9 @@ export class BiomeRenderer {
     ctx.save();
     for (const d of this.dust) {
       const driftY = d.y - (this.currentBiome === 'solar' ? ambientSec * 22 * d.parallax : ambientSec * 6 * d.parallax);
-      const sx = ((d.x - px * d.parallax) % viewW + viewW) % viewW;
-      const sy = ((driftY - py * d.parallax) % viewH + viewH) % viewH;
-      ctx.globalAlpha = d.alpha;
+      const sx = ((d.x - camX * d.parallax) % viewW + viewW) % viewW;
+      const sy = ((driftY - camY * d.parallax) % viewH + viewH) % viewH;
+      ctx.globalAlpha = d.alpha * 0.65;
       ctx.fillStyle = d.tint === 'alt' ? dustColor : '#cfdbe8';
       ctx.fillRect(sx, sy, d.size, d.size);
     }

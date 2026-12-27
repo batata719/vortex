@@ -75,6 +75,12 @@ export const SHIP_DEFS: ShipDef[] = [
   },
 ];
 
+export type TipId =
+  | 'destructible_prop'
+  | 'energy_zone'
+  | 'weapon_evolution'
+  | 'first_boss';
+
 export interface MetaSaveData {
   fragments: number;
   bestTimeSec: number;
@@ -86,6 +92,8 @@ export interface MetaSaveData {
   unlockedShips: ShipId[];
   ascensionLevel: number;
   bossesDefeated: number;
+  tutorialCompleted: boolean;
+  seenTips: Partial<Record<TipId, boolean>>;
 }
 
 export interface PermanentUpgradeDef {
@@ -158,6 +166,8 @@ function createDefaultSave(): MetaSaveData {
     unlockedShips: ['vanguard'],
     ascensionLevel: 0,
     bossesDefeated: 0,
+    tutorialCompleted: false,
+    seenTips: {},
   };
 }
 
@@ -190,11 +200,33 @@ export class MetaStorage {
           ? parsed.selectedShip
           : 'vanguard';
 
+      const bestTimeSec = Number.isFinite(parsed.bestTimeSec) ? Math.max(0, Math.floor(parsed.bestTimeSec!)) : 0;
+      const bestKills = Number.isFinite(parsed.bestKills) ? Math.max(0, Math.floor(parsed.bestKills!)) : 0;
+
+      // Returning players with progress skip forced basic training (can replay via Settings)
+      const tutorialCompleted =
+        typeof parsed.tutorialCompleted === 'boolean'
+          ? parsed.tutorialCompleted
+          : bestTimeSec > 0 || bestKills > 0;
+
+      const validTips: TipId[] = [
+        'destructible_prop',
+        'energy_zone',
+        'weapon_evolution',
+        'first_boss',
+      ];
+      const seenTips: Partial<Record<TipId, boolean>> = {};
+      if (parsed.seenTips && typeof parsed.seenTips === 'object') {
+        for (const id of validTips) {
+          if (parsed.seenTips[id] === true) seenTips[id] = true;
+        }
+      }
+
       return {
         fragments: Number.isFinite(parsed.fragments) ? Math.max(0, Math.floor(parsed.fragments!)) : 0,
-        bestTimeSec: Number.isFinite(parsed.bestTimeSec) ? Math.max(0, Math.floor(parsed.bestTimeSec!)) : 0,
+        bestTimeSec,
         bestScore: Number.isFinite(parsed.bestScore) ? Math.max(0, Math.floor(parsed.bestScore!)) : 0,
-        bestKills: Number.isFinite(parsed.bestKills) ? Math.max(0, Math.floor(parsed.bestKills!)) : 0,
+        bestKills,
         muted: Boolean(parsed.muted),
         permanentUpgrades: {
           maxHp: this.clampLevel(parsed.permanentUpgrades?.maxHp ?? fallback.permanentUpgrades.maxHp),
@@ -213,6 +245,8 @@ export class MetaStorage {
         bossesDefeated: Number.isFinite(parsed.bossesDefeated)
           ? Math.max(0, Math.floor(parsed.bossesDefeated!))
           : 0,
+        tutorialCompleted,
+        seenTips,
       };
     } catch {
       return createDefaultSave();
@@ -244,6 +278,32 @@ export class MetaStorage {
   public addFragments(amount: number): void {
     if (amount <= 0) return;
     this.data.fragments += Math.floor(amount);
+    this.save();
+  }
+
+  public isTutorialCompleted(): boolean {
+    return this.data.tutorialCompleted;
+  }
+
+  public completeTutorial(): void {
+    if (this.data.tutorialCompleted) return;
+    this.data.tutorialCompleted = true;
+    this.save();
+  }
+
+  public hasSeenTip(id: TipId): boolean {
+    return Boolean(this.data.seenTips[id]);
+  }
+
+  public markTipSeen(id: TipId): void {
+    if (this.data.seenTips[id]) return;
+    this.data.seenTips[id] = true;
+    this.save();
+  }
+
+  public resetTutorial(): void {
+    this.data.tutorialCompleted = false;
+    this.data.seenTips = {};
     this.save();
   }
 

@@ -51,11 +51,11 @@ export class WaveSpawner {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
 
-    const baseInterval = Math.max(0.36, 1.34 - elapsedSec * 0.0085 - corruptionLevel * 0.04);
+    const baseInterval = Math.max(0.38, 1.48 - elapsedSec * 0.0085 - corruptionLevel * 0.04);
     this.spawnTimer = baseInterval;
 
-    const difficulty = (1 + elapsedSec / 72) * (1 + corruptionLevel * 0.22);
-    const packSize = elapsedSec < 15 ? 2 : elapsedSec < 45 ? 3 : elapsedSec < 95 ? 4 : 5;
+    const difficulty = (1 + elapsedSec / 74) * (1 + corruptionLevel * 0.22);
+    const packSize = elapsedSec < 22 ? 2 : elapsedSec < 45 ? 3 : elapsedSec < 90 ? 3 : elapsedSec < 130 ? 4 : 5;
 
     for (let i = 0; i < packSize; i++) {
       if (enemies.length >= maxEnemies) break;
@@ -74,7 +74,7 @@ export class WaveSpawner {
     let chance = 0;
     if (infiniteMode) {
       chance = Math.min(0.72, 0.28 + corruptionLevel * 0.09);
-    } else if (elapsedSec > 85) {
+    } else if (elapsedSec > 90) {
       chance = 0.08;
     } else {
       return 'none';
@@ -88,16 +88,17 @@ export class WaveSpawner {
 
   private rollEnemyType(elapsedSec: number): EnemyType {
     const r = Math.random();
-    if (elapsedSec < 10) return 'swarmer';
-    if (elapsedSec < 22) return r < 0.78 ? 'swarmer' : 'splitter';
-    if (elapsedSec < 38) {
+    // Gentle progressive onboarding curve: first 45s only basic Swarmers & Splitters
+    if (elapsedSec < 22) return 'swarmer';
+    if (elapsedSec < 45) return r < 0.75 ? 'swarmer' : 'splitter';
+    if (elapsedSec < 65) {
       if (r < 0.56) return 'swarmer';
-      if (r < 0.78) return 'splitter';
+      if (r < 0.8) return 'splitter';
       return 'tank';
     }
-    if (elapsedSec < 65) {
+    if (elapsedSec < 90) {
       if (r < 0.44) return 'swarmer';
-      if (r < 0.64) return 'splitter';
+      if (r < 0.66) return 'splitter';
       if (r < 0.84) return 'dasher';
       return 'tank';
     }

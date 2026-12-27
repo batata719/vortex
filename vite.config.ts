@@ -15,12 +15,12 @@ export default defineConfig({
         'pwa-maskable-512x512.png',
       ],
       manifest: {
-        name: 'VORTEX 2.0 — Arcade Roguelite',
+        name: 'VORTEX — Arcade Roguelite',
         short_name: 'VORTEX',
         description:
-          'Arcade Roguelite ilustrado de 1 dedo com evoluções de armas, eventos dinâmicos e naves desbloqueáveis.',
-        theme_color: '#07070c',
-        background_color: '#07070c',
+          'Arcade Roguelite ilustrado de 1 dedo com treino interativo, evoluções de armas e naves desbloqueáveis.',
+        theme_color: '#070c18',
+        background_color: '#070c18',
         display: 'standalone',
         orientation: 'portrait',
         start_url: './',
@@ -54,7 +54,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'vortex-pwa-v2.0.0',
+        cacheId: 'vortex-pwa-v2.1.0',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

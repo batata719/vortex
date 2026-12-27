@@ -1,5 +1,5 @@
 import { getBossPortraitSvg } from '../art/spritesSvg.ts';
-import type { BossIntroInfo, HudSnapshot } from '../engine/game.ts';
+import type { BossIntroInfo, HudSnapshot, TutorialPrompt } from '../engine/game.ts';
 import { formatTime } from '../engine/math.ts';
 
 const DASH_RING_CIRCUMFERENCE = 176;
@@ -23,6 +23,10 @@ export class HudController {
   private readonly bossHpFill = document.getElementById('boss-hp-fill')!;
   private readonly toastEl = document.getElementById('hud-toast')!;
 
+  private readonly tutorialBanner = document.getElementById('tutorial-banner')!;
+  private readonly tutorialStep = document.getElementById('tutorial-step')!;
+  private readonly tutorialText = document.getElementById('tutorial-text')!;
+
   private readonly bossIntroBanner = document.getElementById('boss-intro-banner')!;
   private readonly bossIntroPortrait = document.getElementById('boss-intro-portrait')!;
   private readonly bossIntroName = document.getElementById('boss-intro-name')!;
@@ -34,9 +38,8 @@ export class HudController {
 
   private readonly soundOnIcon = document.getElementById('icon-sound-on')!;
   private readonly soundOffIcon = document.getElementById('icon-sound-off')!;
-  private readonly homeSoundOnIcon = document.getElementById('home-icon-sound-on')!;
-  private readonly homeSoundOffIcon = document.getElementById('home-icon-sound-off')!;
   private readonly muteBtn = document.getElementById('btn-mute')!;
+  private readonly settingsMuteState = document.getElementById('settings-mute-state');
 
   private toastTimer: number | null = null;
   private bossIntroTimer: number | null = null;
@@ -55,9 +58,20 @@ export class HudController {
   public setMuted(muted: boolean): void {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
-    this.homeSoundOnIcon.classList.toggle('hidden', muted);
-    this.homeSoundOffIcon.classList.toggle('hidden', !muted);
     this.muteBtn.setAttribute('aria-pressed', String(muted));
+    if (this.settingsMuteState) {
+      this.settingsMuteState.textContent = muted ? 'Mudo' : 'Ligado';
+    }
+  }
+
+  public setTutorialPrompt(prompt: TutorialPrompt | null): void {
+    if (!prompt) {
+      this.tutorialBanner.classList.add('hidden');
+      return;
+    }
+    this.tutorialStep.textContent = `PASSO ${prompt.step}/${prompt.total}`;
+    this.tutorialText.textContent = prompt.text;
+    this.tutorialBanner.classList.remove('hidden');
   }
 
   public update(snapshot: HudSnapshot): void {
@@ -119,7 +133,6 @@ export class HudController {
       this.frenzyPill.classList.add('hidden');
     }
 
-    // Update radial SVG cooldown ring on #btn-dash
     const readyFrac =
       snapshot.dashMaxCooldown > 0
         ? Math.max(0, Math.min(1, 1 - snapshot.dashCooldown / snapshot.dashMaxCooldown))
@@ -130,6 +143,7 @@ export class HudController {
     );
     const cooling = snapshot.dashCooldown > 0.05;
     this.dashBtn.classList.toggle('is-cooling', cooling);
+    this.dashBtn.classList.toggle('is-highlighted', snapshot.dashHighlight);
     this.dashLabel.textContent = cooling ? `${snapshot.dashCooldown.toFixed(1)}s` : 'DASH';
 
     if (snapshot.boss) {

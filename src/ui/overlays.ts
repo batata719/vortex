@@ -1,8 +1,9 @@
 import { getUpgradeIllustrationSvg } from '../art/cardsSvg.ts';
 import { getShipSvg } from '../art/spritesSvg.ts';
-import type { GameState, RunSummary } from '../engine/game.ts';
+import type { ContextualTipPayload, GameState, RunSummary } from '../engine/game.ts';
 import { formatTime } from '../engine/math.ts';
 import {
+  getShipDef,
   PERMANENT_UPGRADES,
   SHIP_DEFS,
   type MetaStorage,
@@ -10,6 +11,9 @@ import {
   type ShipId,
 } from '../systems/storage.ts';
 import type { CardRarity, UpgradeDef, UpgradeId } from '../systems/upgrades.ts';
+import { getTipIconSvg, renderCodexEvolutions, renderCodexWorld } from './codex.ts';
+
+export type DrawerId = 'ships' | 'shop' | 'guide' | 'settings';
 
 export interface OverlayActions {
   onPlay: () => void;
@@ -18,9 +22,14 @@ export interface OverlayActions {
   onEnterInfinite: () => void;
   onClaimVictory: () => void;
   onSelectUpgrade: (id: UpgradeId) => void;
+  onDismissTip: () => void;
+  onReplayTutorial: () => void;
+  onToggleMute: () => void;
   onBuyPermanentUpgrade: (id: PermanentUpgradeId) => boolean;
   onSelectOrBuyShip: (id: ShipId) => { changed: boolean; bought: boolean };
   onAscend: () => boolean;
+  onUiTap: () => void;
+  onDrawerOpen: () => void;
 }
 
 const RARITY_LABELS: Record<CardRarity, string> = {
@@ -37,24 +46,45 @@ export class OverlayController {
 
   private readonly screenHome = document.getElementById('screen-home')!;
   private readonly screenLevelUp = document.getElementById('screen-levelup')!;
+  private readonly screenTip = document.getElementById('screen-tip')!;
   private readonly screenPause = document.getElementById('screen-pause')!;
   private readonly screenVictory = document.getElementById('screen-victory')!;
   private readonly screenGameOver = document.getElementById('screen-gameover')!;
 
+  private readonly drawers: Record<DrawerId, HTMLElement> = {
+    ships: document.getElementById('drawer-ships')!,
+    shop: document.getElementById('drawer-shop')!,
+    guide: document.getElementById('drawer-guide')!,
+    settings: document.getElementById('drawer-settings')!,
+  };
+
   private readonly homeFragments = document.getElementById('home-fragments')!;
-  private readonly homeAscBadge = document.getElementById('home-ascension-badge')!;
   private readonly homeBestTime = document.getElementById('home-best-time')!;
   private readonly homeBestScore = document.getElementById('home-best-score')!;
   private readonly homeBestKills = document.getElementById('home-best-kills')!;
+  private readonly homeShipName = document.getElementById('home-ship-name')!;
+  private readonly homeShipTagline = document.getElementById('home-ship-tagline')!;
+  private readonly homeAscBadge = document.getElementById('home-ascension-badge')!;
+
   private readonly shipList = document.getElementById('ship-list')!;
   private readonly shopList = document.getElementById('shop-list')!;
   private readonly ascLevelEl = document.getElementById('asc-level')!;
   private readonly ascDescEl = document.getElementById('asc-desc')!;
   private readonly ascendBtn = document.getElementById('btn-ascend') as HTMLButtonElement;
 
+  private readonly tabEvolutions = document.getElementById('tab-evolutions')!;
+  private readonly tabWorld = document.getElementById('tab-world')!;
+  private readonly codexEvolutions = document.getElementById('codex-evolutions')!;
+  private readonly codexWorld = document.getElementById('codex-world')!;
+
   private readonly levelupEyebrow = document.getElementById('levelup-eyebrow')!;
   private readonly levelupTitle = document.getElementById('levelup-title')!;
+  private readonly levelupTipBanner = document.getElementById('levelup-tip-banner')!;
   private readonly upgradeCards = document.getElementById('upgrade-cards')!;
+
+  private readonly tipIcon = document.getElementById('tip-icon')!;
+  private readonly tipTitle = document.getElementById('tip-title')!;
+  private readonly tipText = document.getElementById('tip-text')!;
 
   private readonly pauseReason = document.getElementById('pause-reason')!;
   private readonly pauseBuild = document.getElementById('pause-build')!;
@@ -69,18 +99,77 @@ export class OverlayController {
   private readonly goRecordNote = document.getElementById('go-record-note')!;
 
   private upgradeGuardUntil = 0;
+  private tipGuardUntil = 0;
 
   constructor(storage: MetaStorage, actions: OverlayActions) {
     this.storage = storage;
     this.actions = actions;
 
-    document.getElementById('btn-play')?.addEventListener('click', () => this.actions.onPlay());
+    // Pre-populate Pocket Codex once
+    renderCodexEvolutions(this.codexEvolutions);
+    renderCodexWorld(this.codexWorld);
+
+    // Home primary actions
+    document.getElementById('btn-play')?.addEventListener('click', () => {
+      this.closeAllDrawers();
+      this.actions.onPlay();
+    });
+    document.getElementById('btn-nav-ships')?.addEventListener('click', () => this.openDrawer('ships'));
+    document.getElementById('btn-nav-shop')?.addEventListener('click', () => this.openDrawer('shop'));
+    document.getElementById('btn-nav-guide')?.addEventListener('click', () => this.openDrawer('guide'));
+    document.getElementById('btn-settings')?.addEventListener('click', () => this.openDrawer('settings'));
+    document.getElementById('btn-pause-guide')?.addEventListener('click', () => {
+      this.setCodexTab('evolutions');
+      this.openDrawer('guide');
+    });
+
+    // Drawer close buttons & backdrop click
+    document.querySelectorAll('[data-close-drawer]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.actions.onUiTap();
+        const id = el.getAttribute('data-close-drawer') as DrawerId | null;
+        if (id) this.closeDrawer(id);
+      });
+    });
+
+    (Object.keys(this.drawers) as DrawerId[]).forEach((id) => {
+      const backdrop = this.drawers[id];
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) {
+          this.actions.onUiTap();
+          this.closeDrawer(id);
+        }
+      });
+    });
+
+    // Codex Tabs
+    this.tabEvolutions.addEventListener('click', () => this.setCodexTab('evolutions'));
+    this.tabWorld.addEventListener('click', () => this.setCodexTab('world'));
+
+    // Settings controls
+    document.getElementById('btn-settings-mute')?.addEventListener('click', () => {
+      this.actions.onToggleMute();
+    });
+    document.getElementById('btn-replay-tutorial')?.addEventListener('click', () => {
+      this.closeAllDrawers();
+      this.actions.onReplayTutorial();
+    });
+
+    // Tip & modal actions
+    document.getElementById('btn-dismiss-tip')?.addEventListener('click', () => {
+      if (performance.now() < this.tipGuardUntil) return;
+      this.actions.onDismissTip();
+    });
     document.getElementById('btn-resume')?.addEventListener('click', () => this.actions.onResume());
-    document.getElementById('btn-quit')?.addEventListener('click', () => this.actions.onQuitToMenu());
+    document.getElementById('btn-quit')?.addEventListener('click', () => {
+      this.closeAllDrawers();
+      this.actions.onQuitToMenu();
+    });
     document.getElementById('btn-enter-infinite')?.addEventListener('click', () => this.actions.onEnterInfinite());
     document.getElementById('btn-claim-victory')?.addEventListener('click', () => this.actions.onClaimVictory());
     document.getElementById('btn-restart')?.addEventListener('click', () => this.actions.onPlay());
     document.getElementById('btn-home')?.addEventListener('click', () => this.actions.onQuitToMenu());
+
     this.ascendBtn.addEventListener('click', () => {
       if (this.actions.onAscend()) {
         this.renderHome();
@@ -90,12 +179,43 @@ export class OverlayController {
     this.renderHome();
   }
 
+  public openDrawer(id: DrawerId): void {
+    this.actions.onDrawerOpen();
+    this.closeAllDrawers();
+    this.drawers[id].classList.remove('hidden');
+    if (id === 'ships' || id === 'shop' || id === 'settings') {
+      this.renderHome();
+    }
+  }
+
+  public closeDrawer(id: DrawerId): void {
+    this.drawers[id].classList.add('hidden');
+  }
+
+  public closeAllDrawers(): void {
+    (Object.keys(this.drawers) as DrawerId[]).forEach((id) => {
+      this.drawers[id].classList.add('hidden');
+    });
+  }
+
+  private setCodexTab(tab: 'evolutions' | 'world'): void {
+    this.actions.onUiTap();
+    const isEvo = tab === 'evolutions';
+    this.tabEvolutions.classList.toggle('is-active', isEvo);
+    this.tabEvolutions.setAttribute('aria-selected', String(isEvo));
+    this.tabWorld.classList.toggle('is-active', !isEvo);
+    this.tabWorld.setAttribute('aria-selected', String(!isEvo));
+    this.codexEvolutions.classList.toggle('hidden', !isEvo);
+    this.codexWorld.classList.toggle('hidden', isEvo);
+  }
+
   public syncState(
     state: GameState,
     extra?: { reason?: string; build?: Array<{ name: string; rank: number; rarity: string }> },
   ): void {
     this.screenHome.classList.toggle('hidden', state !== 'MENU');
     this.screenLevelUp.classList.toggle('hidden', state !== 'LEVEL_UP');
+    this.screenTip.classList.toggle('hidden', state !== 'TIP');
     this.screenPause.classList.toggle('hidden', state !== 'PAUSED');
     this.screenVictory.classList.toggle('hidden', state !== 'VICTORY');
     this.screenGameOver.classList.toggle('hidden', state !== 'GAME_OVER');
@@ -105,20 +225,27 @@ export class OverlayController {
     } else if (state === 'PAUSED') {
       this.pauseReason.textContent = extra?.reason ?? 'Toque para retornar à arena';
       this.renderBuildSummary(extra?.build ?? []);
+    } else {
+      this.closeAllDrawers();
     }
   }
 
   public renderHome(): void {
     const data = this.storage.getData();
+    const ship = getShipDef(data.selectedShip);
+
     this.homeFragments.textContent = String(data.fragments);
     this.homeBestTime.textContent = formatTime(data.bestTimeSec);
     this.homeBestScore.textContent = String(data.bestScore);
     this.homeBestKills.textContent = String(data.bestKills);
 
+    this.homeShipName.textContent = ship.name;
+    this.homeShipTagline.textContent = `${ship.tagline} · ${ship.passiveText}`;
+
     this.homeAscBadge.classList.toggle('hidden', data.ascensionLevel <= 0);
     this.homeAscBadge.textContent = `★ ${data.ascensionLevel}`;
 
-    // Render 3 Illustrated Ships in Hangar
+    // Ships drawer
     this.shipList.innerHTML = '';
     for (const def of SHIP_DEFS) {
       const unlocked = this.storage.isShipUnlocked(def.id);
@@ -164,7 +291,7 @@ export class OverlayController {
       this.shipList.appendChild(card);
     }
 
-    // Render 5 Permanent Upgrades
+    // Shop drawer
     this.shopList.innerHTML = '';
     for (const def of PERMANENT_UPGRADES) {
       const level = data.permanentUpgrades[def.id];
@@ -209,7 +336,6 @@ export class OverlayController {
       this.shopList.appendChild(card);
     }
 
-    // Render Ascension / Prestige panel
     const totalLevels = this.storage.getTotalUpgradeLevels();
     const ascCost = this.storage.getAscensionCost();
     const canAsc = this.storage.canAscend();
@@ -222,10 +348,18 @@ export class OverlayController {
     this.ascendBtn.textContent = `◆ ${ascCost}`;
   }
 
+  public showTip(tip: ContextualTipPayload): void {
+    this.tipGuardUntil = performance.now() + 220;
+    this.tipIcon.innerHTML = getTipIconSvg(tip.iconKey);
+    this.tipTitle.textContent = tip.title;
+    this.tipText.textContent = tip.text;
+  }
+
   public showUpgradePicker(
     options: UpgradeDef[],
     source: 'level' | 'chest',
     ranks: Partial<Record<UpgradeId, number>>,
+    flags: { isTutorialLevelUp: boolean; showEvolutionTip: boolean },
   ): void {
     this.upgradeGuardUntil = performance.now() + 220;
 
@@ -240,6 +374,16 @@ export class OverlayController {
       : source === 'chest'
         ? 'Relíquia Desbloqueada'
         : 'Escolha um Upgrade';
+
+    if (flags.showEvolutionTip) {
+      this.levelupTipBanner.textContent = 'Sinergia completa! Esta carta dourada evolui sua arma.';
+      this.levelupTipBanner.classList.remove('hidden');
+    } else if (flags.isTutorialLevelUp) {
+      this.levelupTipBanner.textContent = 'Dica: cores indicam raridade (Raro azul, Épico verde). Escolha uma!';
+      this.levelupTipBanner.classList.remove('hidden');
+    } else {
+      this.levelupTipBanner.classList.add('hidden');
+    }
 
     this.upgradeCards.innerHTML = '';
     options.forEach((def, idx) => {

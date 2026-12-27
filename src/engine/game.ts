@@ -1,7 +1,7 @@
 import { SpriteAtlas } from '../art/atlas.ts';
 import { BiomeRenderer } from '../art/biomes.ts';
 import type { SoundEngine } from '../audio/sound.ts';
-import { renderEnemy, updateEnemy, type Enemy } from '../entities/enemy.ts';
+import { createEnemy, renderEnemy, updateEnemy, type Enemy } from '../entities/enemy.ts';
 import {
   renderEffects,
   spawnBurst,
@@ -23,7 +23,7 @@ import {
 } from '../systems/collision.ts';
 import { WorldEventSystem, type EventCallbacks } from '../systems/events.ts';
 import { WaveSpawner } from '../systems/spawner.ts';
-import type { MetaStorage } from '../systems/storage.ts';
+import type { MetaStorage, TipId } from '../systems/storage.ts';
 import {
   getUpgradeDef,
   pickRandomUpgrades,
@@ -41,8 +41,24 @@ export type GameState =
   | 'PLAYING'
   | 'LEVEL_UP'
   | 'PAUSED'
+  | 'TIP'
   | 'VICTORY'
   | 'GAME_OVER';
+
+export type TrainingStep = 'none' | 'move_shoot' | 'collect_xp' | 'dash_dodge';
+
+export interface TutorialPrompt {
+  step: number;
+  total: number;
+  text: string;
+}
+
+export interface ContextualTipPayload {
+  id: TipId;
+  title: string;
+  text: string;
+  iconKey: 'crystal' | 'energy_zone' | 'evolution' | 'boss';
+}
 
 export interface HudSnapshot {
   level: number;
@@ -59,6 +75,7 @@ export interface HudSnapshot {
   corruptionLevel: number;
   dashCooldown: number;
   dashMaxCooldown: number;
+  dashHighlight: boolean;
   frenzyRemaining: number;
   activeEventLabel: string | null;
   boss: { name: string; hp: number; maxHp: number } | null;
@@ -84,14 +101,24 @@ export interface GameHooks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string) => void;
   onBossIntro: (info: BossIntroInfo) => void;
+  onTutorialUpdate: (prompt: TutorialPrompt | null) => void;
+  onOpenTip: (tip: ContextualTipPayload) => void;
   onOpenUpgradePicker: (
     options: UpgradeDef[],
     source: 'level' | 'chest',
     ranks: Partial<Record<UpgradeId, number>>,
+    flags: { isTutorialLevelUp: boolean; showEvolutionTip: boolean },
   ) => void;
   onVictory: (summary: RunSummary) => void;
   onGameOver: (summary: RunSummary) => void;
   onMuteChanged: (muted: boolean) => void;
+}
+
+interface TrainingHazard {
+  x: number;
+  y: number;
+  radius: number;
+  pulse: number;
 }
 
 export class GameEngine {
@@ -130,6 +157,12 @@ export class GameEngine {
   private infiniteStartedAt = 0;
   private mainBossDefeated = false;
   private bossesDefeatedInRun = 0;
+
+  // Interactive Mini-Training state
+  private trainingStep: TrainingStep = 'none';
+  private trainingMovedDist = 0;
+  private trainingHazard: TrainingHazard | null = null;
+  private bossTipDelayTimer = 0;
 
   private readonly showcaseMode: boolean;
   private showcaseBossPending = false;
@@ -176,7 +209,9 @@ export class GameEngine {
         this.hooks.onMuteChanged(muted);
       },
       onPointerReleaseSlowMo: () => {
-        this.slowMoTimer = 0.3;
+        if (this.trainingStep === 'none') {
+          this.slowMoTimer = 0.3;
+        }
       },
       onDashRequest: () => {
         this.triggerDash();
@@ -270,6 +305,10 @@ export class GameEngine {
     return this.state;
   }
 
+  public isTrainingActive(): boolean {
+    return this.trainingStep !== 'none';
+  }
+
   public triggerDash(): void {
     if (this.state !== 'PLAYING') return;
     const move = this.input.getMoveVector();
@@ -289,7 +328,6 @@ export class GameEngine {
       lineWidth: 6,
     });
 
-    // Built-in EMP pulse clears nearby enemy projectiles & shoves enemies back
     const empSq = 170 * 170;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
@@ -307,6 +345,50 @@ export class GameEngine {
         e.knockVy += (dy / len) * 280 * (1 - e.knockResist);
       }
     }
+
+    // Complete Step 3 of interactive Mini-Training on Dash!
+    if (this.trainingStep === 'dash_dodge') {
+      this.finishTraining('Tudo pronto! Sobreviva.');
+    }
+  }
+
+  public skipTutorial(): void {
+    if (this.trainingStep === 'none') return;
+    this.sound.playSoftTap();
+    this.finishTraining('Treino pulado · Boa caçada!');
+  }
+
+  private finishTraining(toastMessage: string): void {
+    this.trainingStep = 'none';
+    this.trainingHazard = null;
+    this.trainingMovedDist = 0;
+    this.storage.completeTutorial();
+    this.hooks.onTutorialUpdate(null);
+
+    // Begin clean real match
+    this.enemies = [];
+    this.projectiles = [];
+    this.elapsedSec = 0;
+    this.bossTipDelayTimer = 0;
+    this.player.hp = this.player.maxHp;
+    if (this.player.shieldMax > 0) this.player.shield = this.player.shieldMax;
+    this.spawner.reset();
+    this.events.reset();
+
+    this.sound.playEvolution();
+    this.hooks.onToast(toastMessage);
+    this.emitHud();
+  }
+
+  public dismissTip(): void {
+    if (this.state !== 'TIP') return;
+    this.sound.unlock();
+    this.sound.playSoftTap();
+    this.state = 'PLAYING';
+    this.input.setEnabled(true);
+    this.lastTimestamp = performance.now();
+    this.hooks.onStateChange(this.state);
+    this.emitHud();
   }
 
   public triggerScreenBlast(): void {
@@ -323,12 +405,10 @@ export class GameEngine {
       lineWidth: 12,
     });
 
-    // Clear all enemy projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       if (this.projectiles[i].isEnemy) this.projectiles.splice(i, 1);
     }
 
-    // Heavy damage across active enemies (non-bosses heavily cleared)
     const blastDamage = this.player.getEffectiveDamage() * 8;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
@@ -363,9 +443,9 @@ export class GameEngine {
     return list;
   }
 
-  public startRun(): void {
+  public startRun(forceTutorial = false): void {
     this.sound.unlock();
-    this.sound.playUiClick();
+    this.sound.playSoftTap();
 
     this.enemies = [];
     this.projectiles = [];
@@ -387,6 +467,9 @@ export class GameEngine {
     this.infiniteStartedAt = 0;
     this.mainBossDefeated = false;
     this.bossesDefeatedInRun = 0;
+    this.bossTipDelayTimer = 0;
+    this.trainingHazard = null;
+    this.trainingMovedDist = 0;
     this.showcaseBossPending = this.showcaseMode;
 
     const startStats = this.storage.getStartingStats();
@@ -396,15 +479,15 @@ export class GameEngine {
     this.biomes.reset();
     this.camera.reset(0, 0);
 
-    // Apply ship starting signature weapon!
     const sigDef = getUpgradeDef(startStats.ship.startingWeapon);
     if (sigDef) {
       sigDef.apply(this.player, { triggerScreenBlast: () => this.triggerScreenBlast() });
       this.upgradeRanks[sigDef.id] = 1;
     }
 
-    // Showcase query parameter (`?showcase=2`) prepares an immediate Evolution + Energy Zone + Boss intro preview
     if (this.showcaseMode) {
+      this.trainingStep = 'none';
+      this.hooks.onTutorialUpdate(null);
       this.player.level = 6;
       this.upgradeRanks.multishot = 5;
       this.player.projectileCount = 5;
@@ -412,6 +495,11 @@ export class GameEngine {
       this.player.fireRate *= 1.22;
       this.events.spawnShowcaseScene(0, 0);
       this.pendingUpgradeQueue.push('level');
+    } else if (forceTutorial || !this.storage.isTutorialCompleted()) {
+      this.beginTraining();
+    } else {
+      this.trainingStep = 'none';
+      this.hooks.onTutorialUpdate(null);
     }
 
     this.state = 'PLAYING';
@@ -422,6 +510,39 @@ export class GameEngine {
     if (this.showcaseMode) {
       this.openNextUpgradePicker();
     }
+  }
+
+  private beginTraining(): void {
+    this.trainingStep = 'move_shoot';
+    this.trainingMovedDist = 0;
+    this.trainingHazard = null;
+    // Guarantee clean level-up from the 2 training drones' XP crystals
+    this.player.xp = 0;
+    this.player.xpToNext = 18;
+
+    const d1 = createEnemy('swarmer', -120, -145, 1);
+    d1.speed = 38;
+    d1.hp = 24;
+    d1.maxHp = 24;
+    d1.damage = 4;
+    d1.xpValue = 12;
+    d1.fragmentChance = 0.5;
+
+    const d2 = createEnemy('swarmer', 120, -145, 1);
+    d2.speed = 38;
+    d2.hp = 24;
+    d2.maxHp = 24;
+    d2.damage = 4;
+    d2.xpValue = 12;
+    d2.fragmentChance = 0.5;
+
+    this.enemies.push(d1, d2);
+
+    this.hooks.onTutorialUpdate({
+      step: 1,
+      total: 3,
+      text: 'Arraste em qualquer lugar para mover — sua nave atira sozinha.',
+    });
   }
 
   public enterInfiniteMode(): void {
@@ -456,7 +577,7 @@ export class GameEngine {
   public resume(): void {
     if (this.state !== 'PAUSED') return;
     this.sound.unlock();
-    this.sound.playUiClick();
+    this.sound.playSoftTap();
     this.state = 'PLAYING';
     this.input.setEnabled(true);
     this.lastTimestamp = performance.now();
@@ -464,8 +585,11 @@ export class GameEngine {
   }
 
   public returnToMenu(): void {
-    this.sound.playUiClick();
+    this.sound.playSoftTap();
     this.state = 'MENU';
+    this.trainingStep = 'none';
+    this.trainingHazard = null;
+    this.hooks.onTutorialUpdate(null);
     this.input.setEnabled(false);
     this.enemies = [];
     this.projectiles = [];
@@ -511,6 +635,23 @@ export class GameEngine {
       return;
     }
 
+    // Advance from Tutorial Level-Up (Step 2) straight into Dash Lesson (Step 3)
+    if (this.trainingStep === 'collect_xp') {
+      this.trainingStep = 'dash_dodge';
+      this.player.dashCooldown = 0;
+      this.trainingHazard = {
+        x: this.player.x,
+        y: this.player.y,
+        radius: 96,
+        pulse: 0,
+      };
+      this.hooks.onTutorialUpdate({
+        step: 3,
+        total: 3,
+        text: 'Zona vermelha! Dê toque duplo ou toque em DASH para escapar.',
+      });
+    }
+
     this.state = 'PLAYING';
     this.input.setEnabled(true);
     this.lastTimestamp = performance.now();
@@ -523,10 +664,78 @@ export class GameEngine {
     if (!source) return;
     const options = pickRandomUpgrades(this.upgradeRanks, 3);
     this.activeUpgradeOptions = options;
+
+    const hasEvo = options.some((o) => o.rarity === 'evolution');
+    let showEvolutionTip = false;
+    if (hasEvo && !this.showcaseMode && !this.storage.hasSeenTip('weapon_evolution')) {
+      this.storage.markTipSeen('weapon_evolution');
+      showEvolutionTip = true;
+    }
+
     this.state = 'LEVEL_UP';
     this.input.setEnabled(false);
     this.hooks.onStateChange(this.state);
-    this.hooks.onOpenUpgradePicker(options, source, this.upgradeRanks);
+    this.hooks.onOpenUpgradePicker(options, source, this.upgradeRanks, {
+      isTutorialLevelUp: this.trainingStep === 'collect_xp',
+      showEvolutionTip,
+    });
+  }
+
+  private openContextualTip(tip: ContextualTipPayload): void {
+    if (this.state !== 'PLAYING' || this.showcaseMode || this.trainingStep !== 'none') return;
+    if (this.storage.hasSeenTip(tip.id)) return;
+    this.storage.markTipSeen(tip.id);
+    this.sound.playTipChime();
+    this.state = 'TIP';
+    this.input.setEnabled(false);
+    this.hooks.onStateChange(this.state);
+    this.hooks.onOpenTip(tip);
+  }
+
+  private checkContextualTips(dt: number): void {
+    if (this.trainingStep !== 'none' || this.showcaseMode || this.state !== 'PLAYING') return;
+
+    // 1. Destructible Crystal/Capsule seen on screen
+    if (!this.storage.hasSeenTip('destructible_prop') && this.events.props.length > 0) {
+      const camX = this.camera.getOffsetX(this.viewport.width);
+      const camY = this.camera.getOffsetY(this.viewport.height);
+      const visibleProp = this.events.props.find((p) =>
+        this.isVisible(p.x, p.y, camX, camY, this.viewport.width, this.viewport.height, -12),
+      );
+      if (visibleProp) {
+        this.openContextualTip({
+          id: 'destructible_prop',
+          title: 'Cristal Destrutível',
+          text: 'Quebre cristais e cápsulas no mapa para ganhar itens especiais.',
+          iconKey: 'crystal',
+        });
+        return;
+      }
+    }
+
+    // 2. First Energy Zone
+    if (!this.storage.hasSeenTip('energy_zone') && this.events.energyZone) {
+      this.openContextualTip({
+        id: 'energy_zone',
+        title: 'Zona de Energia',
+        text: 'Fique dentro do círculo por 5s para carregar um baú de upgrade!',
+        iconKey: 'energy_zone',
+      });
+      return;
+    }
+
+    // 3. First Boss (after intro banner fades)
+    if (this.bossTipDelayTimer > 0) {
+      this.bossTipDelayTimer -= dt;
+      if (this.bossTipDelayTimer <= 0 && !this.storage.hasSeenTip('first_boss')) {
+        this.openContextualTip({
+          id: 'first_boss',
+          title: 'Chefe na Arena',
+          text: 'Desvie dos padrões vermelhos e use o Dash para atravessar ataques!',
+          iconKey: 'boss',
+        });
+      }
+    }
   }
 
   private openVictoryScreen(): void {
@@ -576,6 +785,9 @@ export class GameEngine {
   private handleGameOver(): void {
     if (this.state === 'GAME_OVER') return;
     this.state = 'GAME_OVER';
+    this.trainingStep = 'none';
+    this.trainingHazard = null;
+    this.hooks.onTutorialUpdate(null);
     this.input.setEnabled(false);
     const summary = this.persistRun(false);
     this.hooks.onStateChange(this.state);
@@ -615,16 +827,24 @@ export class GameEngine {
     }
 
     let timeScale = 1;
-    if (this.slowMoTimer > 0) {
+    if (this.trainingStep === 'dash_dodge') {
+      timeScale = 0.42;
+      if (this.trainingHazard) {
+        this.trainingHazard.pulse += realDt * 6;
+      }
+    } else if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - realDt);
       const t = 1 - this.slowMoTimer / 0.3;
       timeScale = 0.4 + 0.6 * (t * t);
     }
 
     const dt = realDt * timeScale;
-    this.elapsedSec += dt;
+    const isTraining = this.trainingStep !== 'none';
 
-    // Infinite Mode Corruption escalates every 45s
+    if (!isTraining) {
+      this.elapsedSec += dt;
+    }
+
     if (this.infiniteMode) {
       const nextCorr = 1 + Math.floor((this.elapsedSec - this.infiniteStartedAt) / 45);
       if (nextCorr > this.corruptionLevel) {
@@ -634,41 +854,47 @@ export class GameEngine {
       }
     }
 
-    // Living Biome progression
     const biomeChange = this.biomes.update(this.elapsedSec, this.infiniteMode, dt);
-    if (biomeChange) {
+    if (biomeChange && !isTraining) {
       this.hooks.onToast(`BIOMA: ${biomeChange.name}`);
     }
 
     const move = this.input.getMoveVector();
+    const prevX = this.player.x;
+    const prevY = this.player.y;
     this.player.update(move.x, move.y, dt);
+    if (this.trainingStep === 'move_shoot') {
+      this.trainingMovedDist += Math.hypot(this.player.x - prevX, this.player.y - prevY);
+    }
 
-    // Showcase boss portrait trigger shortly after selecting evolution
-    if (this.showcaseBossPending && this.elapsedSec >= 3.2) {
-      this.showcaseBossPending = false;
-      this.spawner.spawnBossNow(
+    // Only spawn real waves/events when NOT inside Mini-Training
+    if (!isTraining) {
+      if (this.showcaseBossPending && this.elapsedSec >= 3.2) {
+        this.showcaseBossPending = false;
+        this.spawner.spawnBossNow(
+          this.player.x,
+          this.player.y,
+          this.enemies,
+          this.viewport.width,
+          this.viewport.height,
+          (boss) => this.handleBossSpawned(boss),
+          3,
+        );
+      }
+
+      this.spawner.update(
+        this.elapsedSec,
+        dt,
         this.player.x,
         this.player.y,
         this.enemies,
         this.viewport.width,
         this.viewport.height,
+        this.infiniteMode,
+        this.corruptionLevel,
         (boss) => this.handleBossSpawned(boss),
-        3,
       );
     }
-
-    this.spawner.update(
-      this.elapsedSec,
-      dt,
-      this.player.x,
-      this.player.y,
-      this.enemies,
-      this.viewport.width,
-      this.viewport.height,
-      this.infiniteMode,
-      this.corruptionLevel,
-      (boss) => this.handleBossSpawned(boss),
-    );
 
     for (const enemy of this.enemies) {
       updateEnemy(enemy, this.player.x, this.player.y, dt, {
@@ -689,7 +915,7 @@ export class GameEngine {
               life: 4.6,
               pierceLeft: 0,
               hitIds: new Set<number>(),
-              color: '#ff3355',
+              color: '#ff1e56',
             });
           }
           this.camera.addShake(4.5, 0.16);
@@ -699,19 +925,19 @@ export class GameEngine {
 
     resolveEnemySeparation(this.enemies, dt);
 
-    // Dynamic Map Events + Destructibles + Fire Trails
-    this.events.update(
-      this.player,
-      this.enemies,
-      this.pickups,
-      this.particles,
-      this.rings,
-      this.elapsedSec,
-      dt,
-      this.eventCallbacks,
-    );
+    if (!isTraining) {
+      this.events.update(
+        this.player,
+        this.enemies,
+        this.pickups,
+        this.particles,
+        this.rings,
+        this.elapsedSec,
+        dt,
+        this.eventCallbacks,
+      );
+    }
 
-    // Auto-Weapons & Evolutions
     updateWeapons(
       this.player,
       this.enemies,
@@ -769,6 +995,37 @@ export class GameEngine {
       this.collisionCallbacks,
     );
 
+    // Training Step transitions
+    if (this.trainingStep === 'move_shoot') {
+      if (this.trainingMovedDist >= 28 && this.enemies.length === 0) {
+        this.trainingStep = 'collect_xp';
+        this.hooks.onTutorialUpdate({
+          step: 2,
+          total: 3,
+          text: 'Colete os cristais brilhantes para subir de nível.',
+        });
+      }
+    }
+
+    if (
+      this.trainingStep === 'collect_xp' &&
+      this.pendingUpgradeQueue.length === 0 &&
+      this.pickups.filter((p) => p.kind === 'xp').length === 0
+    ) {
+      const needed = Math.max(12, Math.ceil(this.player.xpToNext - this.player.xp));
+      this.pickups.push({
+        kind: 'xp',
+        x: this.player.x,
+        y: this.player.y - 90,
+        vx: 0,
+        vy: 0,
+        value: needed,
+        magnetized: false,
+        age: 0,
+        life: 999,
+      });
+    }
+
     updateEffects(
       this.particles,
       this.floatingTexts,
@@ -791,6 +1048,9 @@ export class GameEngine {
       return;
     }
 
+    // Trigger one-time contextual tips during real gameplay
+    this.checkContextualTips(realDt);
+
     this.hudSyncTimer += realDt;
     if (this.hudSyncTimer >= 0.08) {
       this.hudSyncTimer = 0;
@@ -806,6 +1066,9 @@ export class GameEngine {
       subtitle: boss.subtitle ?? 'Ameaça Detectada',
       tier: boss.bossTier,
     });
+    if (!this.showcaseMode && !this.storage.hasSeenTip('first_boss')) {
+      this.bossTipDelayTimer = 2.4;
+    }
   }
 
   private emitHud(): void {
@@ -821,11 +1084,12 @@ export class GameEngine {
       elapsedSec: this.elapsedSec,
       kills: this.player.kills,
       runFragments: this.player.runFragments,
-      biomeName: biome.name,
-      biomeAccent: biome.accent,
+      biomeName: this.trainingStep !== 'none' ? 'TREINO TÁTICO' : biome.name,
+      biomeAccent: this.trainingStep !== 'none' ? '#22ffa8' : biome.accent,
       corruptionLevel: this.corruptionLevel,
       dashCooldown: this.player.dashCooldown,
       dashMaxCooldown: this.player.dashMaxCooldown,
+      dashHighlight: this.trainingStep === 'dash_dodge',
       frenzyRemaining: this.player.frenzyTimer,
       activeEventLabel: this.events.getActiveEventLabel(),
       boss: activeBoss
@@ -846,7 +1110,6 @@ export class GameEngine {
     const camOffsetX = this.camera.getOffsetX(w);
     const camOffsetY = this.camera.getOffsetY(h);
 
-    // Living Biome Multi-Layer Parallax Background
     this.biomes.render(
       ctx,
       this.camera.x,
@@ -858,7 +1121,7 @@ export class GameEngine {
     );
 
     if (this.state === 'MENU') {
-      this.renderMenuAmbient(ctx, w, h);
+      this.renderSanctuaryScene(ctx, w, h);
       return;
     }
 
@@ -867,7 +1130,6 @@ export class GameEngine {
     ctx.save();
     ctx.translate(-camOffsetX, -camOffsetY);
 
-    // World arena boundary tinted by active biome
     ctx.strokeStyle = biome.borderColor;
     ctx.lineWidth = 3.5;
     ctx.strokeRect(
@@ -876,7 +1138,7 @@ export class GameEngine {
       WORLD_HALF_SIZE * 2,
       WORLD_HALF_SIZE * 2,
     );
-    ctx.strokeStyle = 'rgba(255, 42, 85, 0.14)';
+    ctx.strokeStyle = 'rgba(255, 30, 86, 0.14)';
     ctx.lineWidth = 20;
     ctx.strokeRect(
       -WORLD_HALF_SIZE - 10,
@@ -885,45 +1147,108 @@ export class GameEngine {
       (WORLD_HALF_SIZE + 10) * 2,
     );
 
-    // Dynamic Map Events, Fire Zones, Meteors, Lasers, Destructible Props
     this.events.render(ctx, this.atlas, this.elapsedSec);
 
-    // Pickups & Powerups
+    // Training non-lethal red zone telegraph (Step 3 Dash lesson)
+    if (this.trainingHazard) {
+      const th = this.trainingHazard;
+      const pulse = 0.5 + 0.5 * Math.sin(th.pulse);
+      ctx.save();
+      ctx.strokeStyle = '#ff1e56';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(th.x, th.y, th.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(255, 30, 86, ${0.14 + pulse * 0.22})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Soft guiding arrows toward XP crystals in Training Step 2
+    if (this.trainingStep === 'collect_xp') {
+      for (const item of this.pickups) {
+        if (item.kind !== 'xp') continue;
+        const dx = item.x - this.player.x;
+        const dy = item.y - this.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 28) {
+          const ang = Math.atan2(dy, dx);
+          const ax = this.player.x + Math.cos(ang) * 44;
+          const ay = this.player.y + Math.sin(ang) * 44;
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#22ffa8';
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(-6, -6);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-6, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
     for (const item of this.pickups) {
       if (this.isVisible(item.x, item.y, camOffsetX, camOffsetY, w, h, 42)) {
         renderPickup(ctx, item, this.atlas);
       }
     }
 
-    // Illustrated Enemies
     for (const enemy of this.enemies) {
       if (this.isVisible(enemy.x, enemy.y, camOffsetX, camOffsetY, w, h, 96)) {
         renderEnemy(ctx, enemy, this.atlas, this.elapsedSec);
       }
     }
 
-    // Illustrated Player Ship
     if (this.player.hp > 0) {
       this.player.render(ctx, this.atlas);
     }
 
-    // Projectiles
     for (const p of this.projectiles) {
       if (this.isVisible(p.x, p.y, camOffsetX, camOffsetY, w, h, 36)) {
         renderProjectile(ctx, p);
       }
     }
 
-    // VFX
     renderEffects(ctx, this.particles, this.floatingTexts, this.rings, this.lightningArcs);
 
     ctx.restore();
 
-    // Off-screen indicators for Bosses, Chests, and active Energy Zone
+    // Animated Touch-and-Drag Gesture Hint in Training Step 1
+    if (this.trainingStep === 'move_shoot' && this.trainingMovedDist < 28 && !this.input.isTouchActive()) {
+      const gx = w * 0.5 + Math.sin(this.ambientSec * 2.4) * 46;
+      const gy = h * 0.72;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - 46, gy);
+      ctx.lineTo(w * 0.5 + 46, gy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.22)';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     this.renderOffscreenIndicators(ctx, camOffsetX, camOffsetY, w, h);
 
     if (this.slowMoTimer > 0 && this.state === 'PLAYING') {
-      const a = (this.slowMoTimer / 0.3) * 0.18;
+      const a = (this.slowMoTimer / 0.3) * 0.16;
       ctx.save();
       ctx.strokeStyle = `rgba(0, 240, 255, ${a})`;
       ctx.lineWidth = 8;
@@ -936,28 +1261,61 @@ export class GameEngine {
     }
   }
 
-  private renderMenuAmbient(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  private renderSanctuaryScene(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const cx = w * 0.5;
-    const cy = h * 0.32;
+    const cy = h * 0.42;
+    const bob = Math.sin(this.ambientSec * 1.45) * 8;
+    const shipId = this.storage.getData().selectedShip;
+
+    const accentRgb =
+      shipId === 'titan'
+        ? '255, 184, 0'
+        : shipId === 'specter'
+          ? '34, 255, 168'
+          : '0, 240, 255';
+
+    // Warm-calm radial sanctuary aura
+    const aura = ctx.createRadialGradient(cx, cy + bob, 14, cx, cy + bob, 170);
+    aura.addColorStop(0, `rgba(${accentRgb}, 0.22)`);
+    aura.addColorStop(0.45, `rgba(${accentRgb}, 0.08)`);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy + bob, 170, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gentle rotating docking rings
     ctx.save();
     ctx.translate(cx, cy);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       ctx.save();
-      ctx.rotate(this.ambientSec * (0.28 + i * 0.12) * (i % 2 === 0 ? 1 : -1));
-      ctx.strokeStyle =
-        i === 0
-          ? 'rgba(0, 240, 255, 0.18)'
-          : i === 1
-            ? 'rgba(34, 255, 168, 0.13)'
-            : 'rgba(255, 184, 0, 0.11)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([44, 34]);
+      ctx.rotate(this.ambientSec * (i === 0 ? 0.18 : -0.12));
+      ctx.strokeStyle = i === 0 ? `rgba(${accentRgb}, 0.22)` : 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = i === 0 ? 1.8 : 1.2;
+      ctx.setLineDash(i === 0 ? [34, 22] : [12, 18]);
       ctx.beginPath();
-      ctx.arc(0, 0, 88 + i * 44, 0, Math.PI * 2);
+      ctx.arc(0, 0, i === 0 ? 86 : 122, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
     ctx.restore();
+
+    // Idle gentle thruster shimmer beneath the floating ship
+    const shimmerLen = 20 + Math.sin(this.ambientSec * 9) * 5;
+    const plumeGrad = ctx.createLinearGradient(cx, cy + bob + 30, cx, cy + bob + 30 + shimmerLen);
+    plumeGrad.addColorStop(0, `rgba(${accentRgb}, 0.65)`);
+    plumeGrad.addColorStop(1, `rgba(${accentRgb}, 0)`);
+    ctx.fillStyle = plumeGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy + bob + 28);
+    ctx.lineTo(cx, cy + bob + 34 + shimmerLen);
+    ctx.lineTo(cx + 10, cy + bob + 28);
+    ctx.closePath();
+    ctx.fill();
+
+    // Showcase the currently selected ship floating gracefully in the Sanctuary
+    const angle = -Math.PI / 2 + Math.sin(this.ambientSec * 0.85) * 0.06;
+    this.atlas.draw(ctx, `ship_${shipId}`, cx, cy + bob, 112, 112, angle, false, 1);
   }
 
   private renderOffscreenIndicators(
@@ -984,7 +1342,7 @@ export class GameEngine {
     }
     for (const e of this.enemies) {
       if (e.type === 'boss') {
-        targets.push({ x: e.x, y: e.y, color: '#ff3355' });
+        targets.push({ x: e.x, y: e.y, color: '#ff1e56' });
       }
     }
 

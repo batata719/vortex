@@ -61,7 +61,15 @@ export function applyDamageToEnemy(
   enemy.knockVx += knockDirX * effectiveKnock;
   enemy.knockVy += knockDirY * effectiveKnock;
 
-  spawnDamageText(texts, enemy.x, enemy.y - enemy.radius * 0.4, finalDamage, isCrit);
+  spawnDamageText(
+    texts,
+    enemy.x,
+    enemy.y - enemy.radius * 0.4,
+    finalDamage,
+    isCrit,
+    undefined,
+    enemy.id,
+  );
   callbacks.onHitSound(isCrit);
 
   if (enemy.hp > 0) {

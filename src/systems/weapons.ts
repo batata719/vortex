@@ -264,7 +264,7 @@ export function updateWeapons(
         y: player.y,
         radius: 12,
         maxRadius: radius,
-        color: player.evoBloodNova ? '#ff2a55' : '#ff7a1a',
+        color: player.evoBloodNova ? '#ffe066' : '#00d8ff',
         life: player.evoBloodNova ? 0.48 : 0.38,
         maxLife: player.evoBloodNova ? 0.48 : 0.38,
         lineWidth: player.evoBloodNova ? 11 : 7,

@@ -6,11 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#07070c" />
-    <meta name="background-color" content="#07070c" />
+    <meta name="theme-color" content="#070c18" />
+    <meta name="background-color" content="#070c18" />
     <meta
       name="description"
-      content="VORTEX 2.0 — Arcade Roguelite ilustrado de 1 dedo com evoluções de armas, eventos dinâmicos e naves desbloqueáveis."
+      content="VORTEX — Arcade Roguelite ilustrado de 1 dedo com treino interativo, evoluções de armas e naves desbloqueáveis."
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -27,7 +27,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap"
       rel="stylesheet"
     />
-    <title>VORTEX 2.0 — Arcade Roguelite de 1 Dedo</title>
+    <title>VORTEX — Arcade Roguelite de 1 Dedo</title>
   </head>
   <body>
     <main id="app-shell">
@@ -113,6 +113,19 @@
         <div id="hud-toast" class="hud-toast hidden"></div>
       </header>
 
+      <!-- Mini-Training Interactive Banner -->
+      <div id="tutorial-banner" class="tutorial-banner hidden" aria-live="polite">
+        <div class="tutorial-top">
+          <span id="tutorial-step" class="tutorial-step">PASSO 1/3</span>
+          <button id="btn-skip-tutorial" class="tutorial-skip-btn" type="button">
+            Pular
+          </button>
+        </div>
+        <p id="tutorial-text" class="tutorial-text">
+          Arraste em qualquer lugar para mover — sua nave atira sozinha.
+        </p>
+      </div>
+
       <!-- Boss Portrait Slide-In Banner (2.2s) -->
       <aside id="boss-intro-banner" class="boss-intro-banner hidden" aria-live="assertive">
         <div id="boss-intro-portrait" class="boss-intro-portrait"></div>
@@ -123,7 +136,7 @@
         </div>
       </aside>
 
-      <!-- Thumb Dash / EMP Active Button -->
+      <!-- Active Thumb Dash / EMP Button -->
       <button
         id="btn-dash"
         class="dash-btn hidden"
@@ -131,7 +144,7 @@
         aria-label="Ativar Dash EMP (ou toque duplo)"
       >
         <svg class="dash-ring" viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4" />
+          <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
           <circle
             id="dash-ring-progress"
             cx="32"
@@ -148,104 +161,175 @@
         <span id="dash-btn-label" class="dash-btn-label">DASH</span>
       </button>
 
-      <!-- Home / Hangar & Meta-Progression Screen -->
-      <section id="screen-home" class="overlay overlay-home">
-        <div class="home-shell">
-          <div class="home-scroll">
-            <div class="home-top-bar">
-              <div class="currency-pill" aria-label="Fragmentos disponíveis">
-                <span class="currency-diamond" aria-hidden="true"></span>
-                <span id="home-fragments" class="mono">0</span>
-                <span class="currency-label">FRAG</span>
-              </div>
-              <div id="home-ascension-badge" class="ascension-badge hidden">★ 0</div>
-              <button
-                id="btn-home-mute"
-                class="icon-btn"
-                type="button"
-                aria-label="Alternar som"
-              >
-                <svg id="home-icon-sound-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
-                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7" />
-                </svg>
-                <svg id="home-icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
-                </svg>
-              </button>
+      <!-- Welcoming Sanctuary / Living Hangar Home -->
+      <section id="screen-home" class="sanctuary-home">
+        <header class="sanctuary-top">
+          <div class="sanctuary-stats">
+            <div class="glass-pill pill-gold" aria-label="Fragmentos disponíveis">
+              <span class="currency-diamond" aria-hidden="true"></span>
+              <span id="home-fragments" class="mono">0</span>
             </div>
+            <div class="glass-pill pill-record" aria-label="Melhor tempo">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <span id="home-best-time" class="mono">00:00</span>
+            </div>
+          </div>
 
-            <div class="home-hero">
-              <img
-                class="home-emblem"
-                src="./icon.svg"
-                alt="Emblema VORTEX"
-                width="64"
-                height="64"
+          <button
+            id="btn-settings"
+            class="glass-icon-btn"
+            type="button"
+            aria-label="Configurações"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+              <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
               />
-              <h1 class="home-title">VORTEX</h1>
-              <p class="home-subtitle">Update 2.0 · Ilustrações, Evoluções &amp; Caça aos Chefes</p>
-            </div>
+            </svg>
+          </button>
+        </header>
 
-            <div class="home-records" aria-label="Recordes pessoais">
-              <div class="record-item">
-                <span class="record-label">RECORDE</span>
-                <span id="home-best-time" class="record-value mono">00:00</span>
-              </div>
-              <div class="record-divider"></div>
-              <div class="record-item">
-                <span class="record-label">PONTOS</span>
-                <span id="home-best-score" class="record-value mono">0</span>
-              </div>
-              <div class="record-divider"></div>
-              <div class="record-item">
-                <span class="record-label">ABATES</span>
-                <span id="home-best-kills" class="record-value mono">0</span>
-              </div>
-            </div>
+        <!-- Clean Upper-Center Title leaving center clear for floating Canvas ship -->
+        <div class="sanctuary-brand">
+          <h1 class="sanctuary-title">VORTEX</h1>
+        </div>
 
-            <!-- Hangar de Naves (3 Illustrated Ships) -->
-            <div class="shop-section">
-              <div class="shop-header">
-                <h2 class="shop-title">HANGAR DE NAVES</h2>
-                <span class="shop-hint">Arma inicial única</span>
-              </div>
-              <div id="ship-list" class="ship-grid"></div>
-            </div>
+        <div class="sanctuary-spacer" aria-hidden="true"></div>
 
-            <!-- Upgrades Permanentes (5 items up to Lv.10) -->
-            <div class="shop-section">
-              <div class="shop-header">
-                <h2 class="shop-title">UPGRADES PERMANENTES</h2>
-                <span class="shop-hint">Salvo automaticamente</span>
-              </div>
-              <div id="shop-list" class="shop-grid"></div>
-            </div>
+        <!-- Contextual ship status pill right below the floating ship -->
+        <div class="sanctuary-ship-status">
+          <strong id="home-ship-name" class="ship-status-name">Vanguard</strong>
+          <span id="home-ship-tagline" class="ship-status-sub">Prisma Múltiplo · +10% Dano · +10% XP</span>
+          <span id="home-ascension-badge" class="ascension-badge hidden">★ 0</span>
+        </div>
 
-            <!-- Sistema de Ascensão / Prestígio -->
-            <div id="ascension-panel" class="ascension-panel">
-              <div class="ascension-copy">
-                <strong class="ascension-title">ASCENSÃO ★ <span id="asc-level">0</span></strong>
-                <p id="asc-desc" class="ascension-desc">
-                  Reinicia upgrades por +25% FRAG, +15% Dano e +15% HP permanentes.
-                </p>
-              </div>
-              <button id="btn-ascend" class="ascend-btn" type="button" disabled>
-                ASCENDER
-              </button>
-            </div>
-          </div>
+        <!-- Thumb Zone CTA + 3-Button Bottom Nav -->
+        <div class="sanctuary-footer">
+          <button id="btn-play" class="btn-play-hero" type="button">
+            JOGAR
+          </button>
 
-          <div class="home-cta">
-            <button id="btn-play" class="btn-primary" type="button">
-              JOGAR AGORA
+          <nav class="sanctuary-nav" aria-label="Menu principal">
+            <button id="btn-nav-ships" class="nav-tile" type="button">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M12 2L19 19l-7-4-7 4L12 2z" />
+              </svg>
+              <span>Naves</span>
             </button>
-            <p class="control-tip">
-              Arraste para mover · Toque duplo ou botão DASH para EMP
-            </p>
-          </div>
+            <button id="btn-nav-shop" class="nav-tile" type="button">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <polygon points="12,2 21,9 12,22 3,9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+              </svg>
+              <span>Loja</span>
+            </button>
+            <button id="btn-nav-guide" class="nav-tile" type="button">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+              </svg>
+              <span>Guia</span>
+            </button>
+          </nav>
         </div>
       </section>
+
+      <!-- Smooth Animated Drawer: Naves (Hangar) -->
+      <div id="drawer-ships" class="drawer-backdrop hidden" data-drawer="ships" aria-modal="true" role="dialog">
+        <div class="drawer-sheet">
+          <div class="drawer-handle"></div>
+          <div class="drawer-header">
+            <h2 class="drawer-title">Hangar de Naves</h2>
+            <button class="drawer-close" type="button" data-close-drawer="ships" aria-label="Fechar">✕</button>
+          </div>
+          <div id="ship-list" class="ship-grid"></div>
+        </div>
+      </div>
+
+      <!-- Smooth Animated Drawer: Loja & Ascensão -->
+      <div id="drawer-shop" class="drawer-backdrop hidden" data-drawer="shop" aria-modal="true" role="dialog">
+        <div class="drawer-sheet">
+          <div class="drawer-handle"></div>
+          <div class="drawer-header">
+            <h2 class="drawer-title">Loja Permanente</h2>
+            <button class="drawer-close" type="button" data-close-drawer="shop" aria-label="Fechar">✕</button>
+          </div>
+          <div id="shop-list" class="shop-grid"></div>
+          <div id="ascension-panel" class="ascension-panel">
+            <div class="ascension-copy">
+              <strong class="ascension-title">ASCENSÃO ★ <span id="asc-level">0</span></strong>
+              <p id="asc-desc" class="ascension-desc">
+                Reinicia upgrades por +25% FRAG, +15% Dano e +15% HP permanentes.
+              </p>
+            </div>
+            <button id="btn-ascend" class="ascend-btn" type="button" disabled>
+              ASCENDER
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Smooth Animated Drawer: Guia Visual Rápido (Codex de Bolso) -->
+      <div id="drawer-guide" class="drawer-backdrop hidden" data-drawer="guide" aria-modal="true" role="dialog">
+        <div class="drawer-sheet drawer-sheet-tall">
+          <div class="drawer-handle"></div>
+          <div class="drawer-header">
+            <h2 class="drawer-title">Guia Rápido</h2>
+            <button class="drawer-close" type="button" data-close-drawer="guide" aria-label="Fechar">✕</button>
+          </div>
+          <div class="codex-tabs" role="tablist">
+            <button id="tab-evolutions" class="codex-tab is-active" type="button" role="tab" aria-selected="true">
+              Evoluções
+            </button>
+            <button id="tab-world" class="codex-tab" type="button" role="tab" aria-selected="false">
+              Objetos &amp; Eventos
+            </button>
+          </div>
+          <div id="codex-evolutions" class="codex-body"></div>
+          <div id="codex-world" class="codex-body hidden"></div>
+        </div>
+      </div>
+
+      <!-- Smooth Animated Drawer: Configurações -->
+      <div id="drawer-settings" class="drawer-backdrop hidden" data-drawer="settings" aria-modal="true" role="dialog">
+        <div class="drawer-sheet">
+          <div class="drawer-handle"></div>
+          <div class="drawer-header">
+            <h2 class="drawer-title">Configurações</h2>
+            <button class="drawer-close" type="button" data-close-drawer="settings" aria-label="Fechar">✕</button>
+          </div>
+
+          <div class="settings-list">
+            <button id="btn-settings-mute" class="settings-row" type="button">
+              <span>Áudio do Jogo</span>
+              <span id="settings-mute-state" class="settings-value">Ligado</span>
+            </button>
+            <button id="btn-replay-tutorial" class="settings-row" type="button">
+              <span>Rever Tutorial Interativo</span>
+              <span class="settings-action">Reiniciar</span>
+            </button>
+          </div>
+
+          <div class="home-records" aria-label="Estatísticas">
+            <div class="record-item">
+              <span class="record-label">PONTOS</span>
+              <span id="home-best-score" class="record-value mono">0</span>
+            </div>
+            <div class="record-divider"></div>
+            <div class="record-item">
+              <span class="record-label">ABATES</span>
+              <span id="home-best-kills" class="record-value mono">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- Level-Up / Evolution / Overclock Selection -->
       <section id="screen-levelup" class="overlay hidden" aria-modal="true" role="dialog">
@@ -253,8 +337,21 @@
           <div class="modal-header">
             <p id="levelup-eyebrow" class="modal-eyebrow">SUBIU DE NÍVEL</p>
             <h2 id="levelup-title" class="modal-title">Escolha um Upgrade</h2>
+            <p id="levelup-tip-banner" class="levelup-tip-banner hidden"></p>
           </div>
           <div id="upgrade-cards" class="upgrade-cards"></div>
+        </div>
+      </section>
+
+      <!-- One-Time Contextual Tip Card -->
+      <section id="screen-tip" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="tip-card">
+          <div id="tip-icon" class="tip-icon"></div>
+          <h3 id="tip-title" class="tip-title">Dica</h3>
+          <p id="tip-text" class="tip-text"></p>
+          <button id="btn-dismiss-tip" class="btn-primary" type="button">
+            ENTENDI
+          </button>
         </div>
       </section>
 
@@ -269,6 +366,9 @@
           <div class="modal-actions">
             <button id="btn-resume" class="btn-primary" type="button">
               CONTINUAR
+            </button>
+            <button id="btn-pause-guide" class="btn-secondary" type="button">
+              GUIA DE EVOLUÇÕES
             </button>
             <button id="btn-quit" class="btn-secondary" type="button">
               VOLTAR AO MENU
@@ -300,7 +400,7 @@
               MODO INFINITO
             </button>
             <button id="btn-claim-victory" class="btn-secondary" type="button">
-              CONCLUIR E IR À LOJA
+              CONCLUIR E IR AO MENU
             </button>
           </div>
         </div>
@@ -342,7 +442,7 @@
               JOGAR NOVAMENTE
             </button>
             <button id="btn-home" class="btn-secondary" type="button">
-              LOJA &amp; HANGAR
+              MENU PRINCIPAL
             </button>
           </div>
         </div>

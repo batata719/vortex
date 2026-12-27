@@ -20,6 +20,9 @@ export interface FloatingText {
   size: number;
   life: number;
   maxLife: number;
+  targetId?: number;
+  accumValue?: number;
+  age?: number;
 }
 
 export interface ShockwaveRing {
@@ -53,7 +56,7 @@ export function spawnBurst(
   lifeMin = 0.22,
   lifeMax = 0.55,
 ): void {
-  const MAX_PARTICLES = 380;
+  const MAX_PARTICLES = 320;
   for (let i = 0; i < count; i++) {
     if (particles.length >= MAX_PARTICLES) {
       particles.shift();
@@ -83,19 +86,44 @@ export function spawnDamageText(
   damage: number,
   isCrit: boolean,
   customColor?: string,
+  targetId?: number,
 ): void {
-  if (texts.length > 80) {
+  // Merge rapid hits on the same target to prevent number clutter
+  if (targetId !== undefined) {
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const existing = texts[i];
+      if (existing.targetId === targetId && (existing.age ?? 0) < 0.25) {
+        const nextTotal = (existing.accumValue ?? damage) + damage;
+        existing.accumValue = nextTotal;
+        existing.text = isCrit ? `${nextTotal}!` : `${nextTotal}`;
+        existing.x = existing.x * 0.4 + x * 0.6;
+        existing.y = existing.y * 0.4 + (y - 10) * 0.6;
+        if (isCrit) {
+          existing.color = customColor ?? '#ffe066';
+          existing.size = 16;
+        }
+        existing.life = Math.min(existing.maxLife, existing.life + 0.12);
+        return;
+      }
+    }
+  }
+
+  if (texts.length >= 18) {
     texts.shift();
   }
+  const maxLife = isCrit ? 0.64 : 0.48;
   texts.push({
-    x: x + (Math.random() - 0.5) * 14,
+    x: x + (Math.random() - 0.5) * 10,
     y: y - 10,
-    vy: isCrit ? -72 : -48,
+    vy: isCrit ? -62 : -44,
     text: isCrit ? `${damage}!` : `${damage}`,
-    color: customColor ?? (isCrit ? '#ffe066' : '#f2f5fb'),
-    size: isCrit ? 18 : 13,
-    life: isCrit ? 0.72 : 0.52,
-    maxLife: isCrit ? 0.72 : 0.52,
+    color: customColor ?? (isCrit ? '#ffe066' : '#eef4ff'),
+    size: isCrit ? 16 : 12,
+    life: maxLife,
+    maxLife,
+    targetId,
+    accumValue: damage,
+    age: 0,
   });
 }
 
@@ -124,6 +152,7 @@ export function updateEffects(
   for (let i = texts.length - 1; i >= 0; i--) {
     const t = texts[i];
     t.life -= dt;
+    t.age = (t.age ?? 0) + dt;
     if (t.life <= 0) {
       texts.splice(i, 1);
       continue;
