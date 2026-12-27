@@ -1,7 +1,9 @@
+import { getAriaPortraitSvg } from '../art/ariaSvg.ts';
 import { getUpgradeIllustrationSvg } from '../art/cardsSvg.ts';
 import { getShipSvg } from '../art/spritesSvg.ts';
 import type { ContextualTipPayload, GameState, RunSummary } from '../engine/game.ts';
 import { formatTime } from '../engine/math.ts';
+import { ARIA_LINES } from '../systems/lore.ts';
 import {
   getShipDef,
   PERMANENT_UPGRADES,
@@ -11,9 +13,15 @@ import {
   type ShipId,
 } from '../systems/storage.ts';
 import type { CardRarity, UpgradeDef, UpgradeId } from '../systems/upgrades.ts';
-import { getTipIconSvg, renderCodexEvolutions, renderCodexWorld } from './codex.ts';
+import {
+  getTipIconSvg,
+  renderCodexArchives,
+  renderCodexEvolutions,
+  renderCodexWorld,
+} from './codex.ts';
 
 export type DrawerId = 'ships' | 'shop' | 'guide' | 'settings';
+type CodexTabId = 'evolutions' | 'world' | 'archives';
 
 export interface OverlayActions {
   onPlay: () => void;
@@ -36,7 +44,7 @@ const RARITY_LABELS: Record<CardRarity, string> = {
   common: 'COMUM',
   rare: 'RARO',
   epic: 'ÉPICO',
-  evolution: '★ EVOLUÇÃO',
+  evolution: '★ RESSONÂNCIA',
   overclock: 'OVERCLOCK',
 };
 
@@ -62,6 +70,7 @@ export class OverlayController {
   private readonly homeBestTime = document.getElementById('home-best-time')!;
   private readonly homeBestScore = document.getElementById('home-best-score')!;
   private readonly homeBestKills = document.getElementById('home-best-kills')!;
+  private readonly homeAriaPortrait = document.getElementById('home-aria-portrait')!;
   private readonly homeShipName = document.getElementById('home-ship-name')!;
   private readonly homeShipTagline = document.getElementById('home-ship-tagline')!;
   private readonly homeAscBadge = document.getElementById('home-ascension-badge')!;
@@ -74,14 +83,17 @@ export class OverlayController {
 
   private readonly tabEvolutions = document.getElementById('tab-evolutions')!;
   private readonly tabWorld = document.getElementById('tab-world')!;
+  private readonly tabArchives = document.getElementById('tab-archives')!;
   private readonly codexEvolutions = document.getElementById('codex-evolutions')!;
   private readonly codexWorld = document.getElementById('codex-world')!;
+  private readonly codexArchives = document.getElementById('codex-archives')!;
 
   private readonly levelupEyebrow = document.getElementById('levelup-eyebrow')!;
   private readonly levelupTitle = document.getElementById('levelup-title')!;
   private readonly levelupTipBanner = document.getElementById('levelup-tip-banner')!;
   private readonly upgradeCards = document.getElementById('upgrade-cards')!;
 
+  private readonly tipAriaPortrait = document.getElementById('tip-aria-portrait')!;
   private readonly tipIcon = document.getElementById('tip-icon')!;
   private readonly tipTitle = document.getElementById('tip-title')!;
   private readonly tipText = document.getElementById('tip-text')!;
@@ -92,6 +104,7 @@ export class OverlayController {
   private readonly vicTime = document.getElementById('vic-time')!;
   private readonly vicFragments = document.getElementById('vic-fragments')!;
 
+  private readonly goLoreNote = document.getElementById('go-lore-note')!;
   private readonly goTime = document.getElementById('go-time')!;
   private readonly goScore = document.getElementById('go-score')!;
   private readonly goKills = document.getElementById('go-kills')!;
@@ -105,9 +118,12 @@ export class OverlayController {
     this.storage = storage;
     this.actions = actions;
 
-    // Pre-populate Pocket Codex once
+    // Static A.R.I.A. greeting portrait in Sanctuary & pre-populate Codex tabs
+    this.homeAriaPortrait.innerHTML = getAriaPortraitSvg('calm');
+    this.goLoreNote.textContent = ARIA_LINES.blackBoxRecovered;
     renderCodexEvolutions(this.codexEvolutions);
     renderCodexWorld(this.codexWorld);
+    renderCodexArchives(this.codexArchives, this.storage);
 
     // Home primary actions
     document.getElementById('btn-play')?.addEventListener('click', () => {
@@ -116,10 +132,14 @@ export class OverlayController {
     });
     document.getElementById('btn-nav-ships')?.addEventListener('click', () => this.openDrawer('ships'));
     document.getElementById('btn-nav-shop')?.addEventListener('click', () => this.openDrawer('shop'));
-    document.getElementById('btn-nav-guide')?.addEventListener('click', () => this.openDrawer('guide'));
+    document.getElementById('btn-nav-guide')?.addEventListener('click', () => {
+      renderCodexArchives(this.codexArchives, this.storage);
+      this.openDrawer('guide');
+    });
     document.getElementById('btn-settings')?.addEventListener('click', () => this.openDrawer('settings'));
     document.getElementById('btn-pause-guide')?.addEventListener('click', () => {
       this.setCodexTab('evolutions');
+      renderCodexArchives(this.codexArchives, this.storage);
       this.openDrawer('guide');
     });
 
@@ -145,6 +165,10 @@ export class OverlayController {
     // Codex Tabs
     this.tabEvolutions.addEventListener('click', () => this.setCodexTab('evolutions'));
     this.tabWorld.addEventListener('click', () => this.setCodexTab('world'));
+    this.tabArchives.addEventListener('click', () => {
+      renderCodexArchives(this.codexArchives, this.storage);
+      this.setCodexTab('archives');
+    });
 
     // Settings controls
     document.getElementById('btn-settings-mute')?.addEventListener('click', () => {
@@ -185,6 +209,8 @@ export class OverlayController {
     this.drawers[id].classList.remove('hidden');
     if (id === 'ships' || id === 'shop' || id === 'settings') {
       this.renderHome();
+    } else if (id === 'guide') {
+      renderCodexArchives(this.codexArchives, this.storage);
     }
   }
 
@@ -198,15 +224,22 @@ export class OverlayController {
     });
   }
 
-  private setCodexTab(tab: 'evolutions' | 'world'): void {
+  private setCodexTab(tab: CodexTabId): void {
     this.actions.onUiTap();
     const isEvo = tab === 'evolutions';
+    const isWorld = tab === 'world';
+    const isArch = tab === 'archives';
+
     this.tabEvolutions.classList.toggle('is-active', isEvo);
     this.tabEvolutions.setAttribute('aria-selected', String(isEvo));
-    this.tabWorld.classList.toggle('is-active', !isEvo);
-    this.tabWorld.setAttribute('aria-selected', String(!isEvo));
+    this.tabWorld.classList.toggle('is-active', isWorld);
+    this.tabWorld.setAttribute('aria-selected', String(isWorld));
+    this.tabArchives.classList.toggle('is-active', isArch);
+    this.tabArchives.setAttribute('aria-selected', String(isArch));
+
     this.codexEvolutions.classList.toggle('hidden', !isEvo);
-    this.codexWorld.classList.toggle('hidden', isEvo);
+    this.codexWorld.classList.toggle('hidden', !isWorld);
+    this.codexArchives.classList.toggle('hidden', !isArch);
   }
 
   public syncState(
@@ -223,7 +256,7 @@ export class OverlayController {
     if (state === 'MENU') {
       this.renderHome();
     } else if (state === 'PAUSED') {
-      this.pauseReason.textContent = extra?.reason ?? 'Toque para retornar à arena';
+      this.pauseReason.textContent = extra?.reason ?? 'Toque para retornar à anomalia';
       this.renderBuildSummary(extra?.build ?? []);
     } else {
       this.closeAllDrawers();
@@ -263,6 +296,10 @@ export class OverlayController {
       name.className = 'ship-name';
       name.textContent = def.name;
 
+      const origin = document.createElement('p');
+      origin.className = 'ship-origin';
+      origin.textContent = def.originText;
+
       const passive = document.createElement('span');
       passive.className = 'ship-passive';
       passive.textContent = def.passiveText;
@@ -287,7 +324,7 @@ export class OverlayController {
         if (res.changed) this.renderHome();
       });
 
-      card.append(art, name, passive, btn);
+      card.append(art, name, origin, passive, btn);
       this.shipList.appendChild(card);
     }
 
@@ -342,14 +379,15 @@ export class OverlayController {
     this.ascLevelEl.textContent = String(data.ascensionLevel);
     this.ascDescEl.textContent =
       totalLevels < 5
-        ? `Compre ${5 - totalLevels} níveis na loja para liberar Ascensão.`
-        : `Reinicia loja por +25% FRAG, +15% Dano e +15% HP permanentes.`;
+        ? `Compre ${5 - totalLevels} níveis na forja para liberar Ascensão.`
+        : `Reinicia melhorias por +25% FRAG, +15% Dano e +15% HP permanentes.`;
     this.ascendBtn.disabled = !canAsc;
     this.ascendBtn.textContent = `◆ ${ascCost}`;
   }
 
   public showTip(tip: ContextualTipPayload): void {
     this.tipGuardUntil = performance.now() + 220;
+    this.tipAriaPortrait.innerHTML = getAriaPortraitSvg(tip.mood);
     this.tipIcon.innerHTML = getTipIconSvg(tip.iconKey);
     this.tipTitle.textContent = tip.title;
     this.tipText.textContent = tip.text;
@@ -365,21 +403,23 @@ export class OverlayController {
 
     const hasEvo = options.some((o) => o.rarity === 'evolution');
     this.levelupEyebrow.textContent = hasEvo
-      ? 'EVOLUÇÃO DISPONÍVEL'
+      ? 'RESSONÂNCIA CRÍTICA'
       : source === 'chest'
-        ? 'BAÚ DO CHEFE'
-        : 'SUBIU DE NÍVEL';
+        ? 'PACOTE DE SUPRIMENTOS'
+        : 'ESTILHAÇOS PROCESSADOS';
     this.levelupTitle.textContent = hasEvo
-      ? 'Desperte sua Arma!'
+      ? 'Fusão Instável Pronta!'
       : source === 'chest'
-        ? 'Relíquia Desbloqueada'
-        : 'Escolha um Upgrade';
+        ? 'Módulo de Expedição'
+        : 'Imprimir Módulo';
 
     if (flags.showEvolutionTip) {
-      this.levelupTipBanner.textContent = 'Sinergia completa! Esta carta dourada evolui sua arma.';
+      this.levelupTipBanner.textContent =
+        'Ressonância Crítica! Dois módulos compatíveis se fundem neste protótipo.';
       this.levelupTipBanner.classList.remove('hidden');
     } else if (flags.isTutorialLevelUp) {
-      this.levelupTipBanner.textContent = 'Dica: cores indicam raridade (Raro azul, Épico verde). Escolha uma!';
+      this.levelupTipBanner.textContent =
+        'A.R.I.A.: Estilhaços de Dados imprimem módulos (Raro azul, Épico verde). Escolha um!';
       this.levelupTipBanner.classList.remove('hidden');
     } else {
       this.levelupTipBanner.classList.add('hidden');
@@ -413,7 +453,7 @@ export class OverlayController {
       rank.className = 'upgrade-rank';
       rank.textContent =
         def.rarity === 'evolution'
-          ? 'MÁXIMO'
+          ? 'PROTÓTIPO'
           : def.rarity === 'overclock'
             ? `∞ #${nextRank}`
             : `NV ${currentRank} → ${nextRank}`;
@@ -454,6 +494,7 @@ export class OverlayController {
   }
 
   public showGameOver(summary: RunSummary): void {
+    this.goLoreNote.textContent = ARIA_LINES.blackBoxRecovered;
     this.goTime.textContent = formatTime(summary.timeSec);
     this.goScore.textContent = String(summary.score);
     this.goKills.textContent = String(summary.kills);

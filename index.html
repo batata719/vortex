@@ -35,7 +35,7 @@
 
       <!-- Active Gameplay HUD -->
       <header id="hud" class="hud hidden" aria-live="polite">
-        <div class="hud-xp-track" aria-label="Experiência">
+        <div class="hud-xp-track" aria-label="Estilhaços de Dados">
           <div id="hud-xp-fill" class="hud-xp-fill"></div>
         </div>
 
@@ -43,7 +43,7 @@
           <div class="hud-cluster hud-cluster-left">
             <span id="hud-level" class="hud-chip hud-level">NV 1</span>
             <div class="hud-stat">
-              <span class="hud-stat-label">ABATES</span>
+              <span class="hud-stat-label">ECOS</span>
               <span id="hud-kills" class="hud-stat-value">0</span>
             </div>
             <div class="hud-stat hud-stat-gold">
@@ -88,7 +88,7 @@
         </div>
 
         <div class="hud-hp-row">
-          <div class="hud-hp-track" aria-label="Vida">
+          <div class="hud-hp-track" aria-label="Integridade do chassi">
             <div id="hud-hp-fill" class="hud-hp-fill"></div>
             <div id="hud-shield-fill" class="hud-shield-fill"></div>
           </div>
@@ -97,12 +97,21 @@
 
         <div class="hud-pills-row">
           <span id="hud-event-pill" class="hud-event-pill hidden"></span>
-          <span id="hud-frenzy-pill" class="hud-frenzy-pill hidden">FRENESI 2X</span>
+          <span id="hud-frenzy-pill" class="hud-frenzy-pill hidden">SOBRECARGA 2X</span>
         </div>
+
+        <!-- Non-blocking A.R.I.A. Radio Transmission Bar -->
+        <aside id="aria-radio" class="aria-radio mood-calm hidden" aria-live="polite">
+          <div id="aria-radio-portrait" class="aria-radio-portrait"></div>
+          <div class="aria-radio-copy">
+            <span class="aria-radio-label">A.R.I.A. · RÁDIO</span>
+            <p id="aria-radio-text" class="aria-radio-text"></p>
+          </div>
+        </aside>
 
         <div id="boss-banner" class="boss-banner hidden">
           <div class="boss-banner-meta">
-            <span id="boss-name" class="boss-name">NÚCLEO ABISSAL</span>
+            <span id="boss-name" class="boss-name">ARCONTE-01</span>
             <span id="boss-hp-text" class="boss-hp-text">0/0</span>
           </div>
           <div class="boss-hp-track">
@@ -113,35 +122,63 @@
         <div id="hud-toast" class="hud-toast hidden"></div>
       </header>
 
-      <!-- Mini-Training Interactive Banner -->
+      <!-- Non-blocking Biome Layer Transition Banner -->
+      <div id="layer-banner" class="layer-banner hidden" aria-live="polite">
+        <span id="layer-banner-kicker" class="layer-banner-kicker">CAMADA 01</span>
+        <strong id="layer-banner-name" class="layer-banner-name">SETOR ABISSAL</strong>
+      </div>
+
+      <!-- 2s Neural Synchronization Intro (Launch Calibration) -->
+      <aside id="neural-sync-banner" class="neural-sync-banner hidden" aria-live="polite">
+        <div class="neural-sync-top">
+          <span class="neural-sync-kicker">SINCRONIZAÇÃO NEURAL</span>
+          <button id="btn-skip-sync" class="tutorial-skip-btn" type="button">
+            Pular
+          </button>
+        </div>
+        <div class="neural-sync-body">
+          <div id="neural-sync-portrait" class="neural-sync-portrait"></div>
+          <p id="neural-sync-text" class="neural-sync-text">
+            Sinal estabilizado, Piloto. Vamos calibrar o chassi antes do mergulho.
+          </p>
+        </div>
+        <div class="neural-sync-track">
+          <div id="neural-sync-fill" class="neural-sync-fill"></div>
+        </div>
+      </aside>
+
+      <!-- Calibration Interactive Banner -->
       <div id="tutorial-banner" class="tutorial-banner hidden" aria-live="polite">
         <div class="tutorial-top">
-          <span id="tutorial-step" class="tutorial-step">PASSO 1/3</span>
+          <span id="tutorial-step" class="tutorial-step">CALIBRAÇÃO 1/3</span>
           <button id="btn-skip-tutorial" class="tutorial-skip-btn" type="button">
             Pular
           </button>
         </div>
-        <p id="tutorial-text" class="tutorial-text">
-          Arraste em qualquer lugar para mover — sua nave atira sozinha.
-        </p>
+        <div class="tutorial-body">
+          <div id="tutorial-aria-portrait" class="tutorial-aria-portrait"></div>
+          <p id="tutorial-text" class="tutorial-text">
+            A turbulência é forte. Foque só em pilotar — eu assumo as armas.
+          </p>
+        </div>
       </div>
 
       <!-- Boss Portrait Slide-In Banner (2.2s) -->
       <aside id="boss-intro-banner" class="boss-intro-banner hidden" aria-live="assertive">
         <div id="boss-intro-portrait" class="boss-intro-portrait"></div>
         <div class="boss-intro-copy">
-          <span class="boss-intro-alert">ALERTA DE CHEFE</span>
-          <strong id="boss-intro-name" class="boss-intro-name">NÚCLEO ABISSAL</strong>
-          <span id="boss-intro-subtitle" class="boss-intro-subtitle">Guardião da Fenda 01</span>
+          <span class="boss-intro-alert">SINAL HOSTIL · CHEFE</span>
+          <strong id="boss-intro-name" class="boss-intro-name">ARCONTE-01</strong>
+          <span id="boss-intro-subtitle" class="boss-intro-subtitle">O Vigia Quebrado</span>
         </div>
       </aside>
 
-      <!-- Active Thumb Dash / EMP Button -->
+      <!-- Active Thumb Phase Jump / EMP Button -->
       <button
         id="btn-dash"
         class="dash-btn hidden"
         type="button"
-        aria-label="Ativar Dash EMP (ou toque duplo)"
+        aria-label="Ativar Salto de Fase (ou toque duplo)"
       >
         <svg class="dash-ring" viewBox="0 0 64 64" aria-hidden="true">
           <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
@@ -158,14 +195,14 @@
             stroke-dashoffset="0"
           />
         </svg>
-        <span id="dash-btn-label" class="dash-btn-label">DASH</span>
+        <span id="dash-btn-label" class="dash-btn-label">FASE</span>
       </button>
 
       <!-- Welcoming Sanctuary / Living Hangar Home -->
       <section id="screen-home" class="sanctuary-home">
         <header class="sanctuary-top">
           <div class="sanctuary-stats">
-            <div class="glass-pill pill-gold" aria-label="Fragmentos disponíveis">
+            <div class="glass-pill pill-gold" aria-label="Fragmentos de Núcleo disponíveis">
               <span class="currency-diamond" aria-hidden="true"></span>
               <span id="home-fragments" class="mono">0</span>
             </div>
@@ -200,12 +237,18 @@
 
         <!-- Clean Upper-Center Title leaving center clear for floating Canvas ship -->
         <div class="sanctuary-brand">
+          <p class="sanctuary-eyebrow">ESTAÇÃO SANTUÁRIO · MALHA DE AETHEL</p>
           <h1 class="sanctuary-title">VORTEX</h1>
         </div>
 
         <div class="sanctuary-spacer" aria-hidden="true"></div>
 
-        <!-- Contextual ship status pill right below the floating ship -->
+        <!-- Compact A.R.I.A. greeting + ship status below the floating ship -->
+        <div id="home-aria-chip" class="home-aria-chip">
+          <div id="home-aria-portrait" class="home-aria-portrait"></div>
+          <span class="home-aria-line">Link neural pronto, Piloto.</span>
+        </div>
+
         <div class="sanctuary-ship-status">
           <strong id="home-ship-name" class="ship-status-name">Vanguard</strong>
           <span id="home-ship-tagline" class="ship-status-sub">Prisma Múltiplo · +10% Dano · +10% XP</span>
@@ -246,7 +289,7 @@
         <div class="drawer-sheet">
           <div class="drawer-handle"></div>
           <div class="drawer-header">
-            <h2 class="drawer-title">Hangar de Naves</h2>
+            <h2 class="drawer-title">Hangar do Santuário</h2>
             <button class="drawer-close" type="button" data-close-drawer="ships" aria-label="Fechar">✕</button>
           </div>
           <div id="ship-list" class="ship-grid"></div>
@@ -258,7 +301,7 @@
         <div class="drawer-sheet">
           <div class="drawer-handle"></div>
           <div class="drawer-header">
-            <h2 class="drawer-title">Loja Permanente</h2>
+            <h2 class="drawer-title">Forja do Santuário</h2>
             <button class="drawer-close" type="button" data-close-drawer="shop" aria-label="Fechar">✕</button>
           </div>
           <div id="shop-list" class="shop-grid"></div>
@@ -266,7 +309,7 @@
             <div class="ascension-copy">
               <strong class="ascension-title">ASCENSÃO ★ <span id="asc-level">0</span></strong>
               <p id="asc-desc" class="ascension-desc">
-                Reinicia upgrades por +25% FRAG, +15% Dano e +15% HP permanentes.
+                Reinicia melhorias por +25% FRAG, +15% Dano e +15% HP permanentes.
               </p>
             </div>
             <button id="btn-ascend" class="ascend-btn" type="button" disabled>
@@ -276,24 +319,28 @@
         </div>
       </div>
 
-      <!-- Smooth Animated Drawer: Guia Visual Rápido (Codex de Bolso) -->
+      <!-- Smooth Animated Drawer: Guia Visual Rápido (Codex + Arquivos) -->
       <div id="drawer-guide" class="drawer-backdrop hidden" data-drawer="guide" aria-modal="true" role="dialog">
         <div class="drawer-sheet drawer-sheet-tall">
           <div class="drawer-handle"></div>
           <div class="drawer-header">
-            <h2 class="drawer-title">Guia Rápido</h2>
+            <h2 class="drawer-title">Codex de Aethel</h2>
             <button class="drawer-close" type="button" data-close-drawer="guide" aria-label="Fechar">✕</button>
           </div>
           <div class="codex-tabs" role="tablist">
             <button id="tab-evolutions" class="codex-tab is-active" type="button" role="tab" aria-selected="true">
-              Evoluções
+              Ressonâncias
             </button>
             <button id="tab-world" class="codex-tab" type="button" role="tab" aria-selected="false">
-              Objetos &amp; Eventos
+              Anomalia
+            </button>
+            <button id="tab-archives" class="codex-tab" type="button" role="tab" aria-selected="false">
+              Arquivos
             </button>
           </div>
           <div id="codex-evolutions" class="codex-body"></div>
           <div id="codex-world" class="codex-body hidden"></div>
+          <div id="codex-archives" class="codex-body hidden"></div>
         </div>
       </div>
 
@@ -312,8 +359,8 @@
               <span id="settings-mute-state" class="settings-value">Ligado</span>
             </button>
             <button id="btn-replay-tutorial" class="settings-row" type="button">
-              <span>Rever Tutorial Interativo</span>
-              <span class="settings-action">Reiniciar</span>
+              <span>Rever Tutorial</span>
+              <span class="settings-action">Calibrar</span>
             </button>
           </div>
 
@@ -324,30 +371,34 @@
             </div>
             <div class="record-divider"></div>
             <div class="record-item">
-              <span class="record-label">ABATES</span>
+              <span class="record-label">ECOS</span>
               <span id="home-best-kills" class="record-value mono">0</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Level-Up / Evolution / Overclock Selection -->
+      <!-- Level-Up / Resonance / Overclock Selection -->
       <section id="screen-levelup" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="modal-sheet">
           <div class="modal-header">
-            <p id="levelup-eyebrow" class="modal-eyebrow">SUBIU DE NÍVEL</p>
-            <h2 id="levelup-title" class="modal-title">Escolha um Upgrade</h2>
+            <p id="levelup-eyebrow" class="modal-eyebrow">ESTILHAÇOS PROCESSADOS</p>
+            <h2 id="levelup-title" class="modal-title">Imprimir Módulo</h2>
             <p id="levelup-tip-banner" class="levelup-tip-banner hidden"></p>
           </div>
           <div id="upgrade-cards" class="upgrade-cards"></div>
         </div>
       </section>
 
-      <!-- One-Time Contextual Tip Card -->
+      <!-- One-Time Contextual A.R.I.A. Tip Card -->
       <section id="screen-tip" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="tip-card">
+          <div class="tip-aria-head">
+            <div id="tip-aria-portrait" class="tip-aria-portrait"></div>
+            <span class="tip-aria-eyebrow">TRANSMISSÃO A.R.I.A.</span>
+          </div>
           <div id="tip-icon" class="tip-icon"></div>
-          <h3 id="tip-title" class="tip-title">Dica</h3>
+          <h3 id="tip-title" class="tip-title">Alerta</h3>
           <p id="tip-text" class="tip-text"></p>
           <button id="btn-dismiss-tip" class="btn-primary" type="button">
             ENTENDI
@@ -358,9 +409,9 @@
       <!-- Pause Overlay -->
       <section id="screen-pause" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="modal-panel">
-          <h2 class="modal-title">PAUSADO</h2>
+          <h2 class="modal-title">LINK EM PAUSA</h2>
           <p id="pause-reason" class="modal-subtitle">
-            Toque para retornar à arena
+            Toque para retornar à anomalia
           </p>
           <div id="pause-build" class="build-list"></div>
           <div class="modal-actions">
@@ -368,10 +419,10 @@
               CONTINUAR
             </button>
             <button id="btn-pause-guide" class="btn-secondary" type="button">
-              GUIA DE EVOLUÇÕES
+              CODEX &amp; ARQUIVOS
             </button>
             <button id="btn-quit" class="btn-secondary" type="button">
-              VOLTAR AO MENU
+              VOLTAR AO SANTUÁRIO
             </button>
           </div>
         </div>
@@ -380,10 +431,10 @@
       <!-- Victory / Enter Infinite Mode Modal -->
       <section id="screen-victory" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="modal-panel victory-panel">
-          <p class="modal-eyebrow victory-eyebrow">ARQUITETO ELIMINADO</p>
-          <h2 class="modal-title">VITÓRIA!</h2>
+          <p class="modal-eyebrow victory-eyebrow">NÚCLEO DO VÓRTICE CONTIDO</p>
+          <h2 class="modal-title">CONEXÃO ESTÁVEL!</h2>
           <p class="modal-subtitle">
-            Você derrotou o Chefe Principal. Deseja entrar no Modo Infinito com Inimigos Elite e Nível de Corrupção?
+            Você conteve o Núcleo da anomalia. Deseja desativar os limitadores e avançar no Modo Infinito contra Ecos Elite?
           </p>
           <div class="summary-grid">
             <div class="summary-cell">
@@ -400,7 +451,7 @@
               MODO INFINITO
             </button>
             <button id="btn-claim-victory" class="btn-secondary" type="button">
-              CONCLUIR E IR AO MENU
+              RETORNAR AO SANTUÁRIO
             </button>
           </div>
         </div>
@@ -410,9 +461,10 @@
       <section id="screen-gameover" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="modal-panel">
           <p id="gameover-badge" class="modal-eyebrow gameover-eyebrow">
-            FIM DE PARTIDA
+            LINK NEURAL INTERROMPIDO
           </p>
-          <h2 class="modal-title">SISTEMA CAÍDO</h2>
+          <h2 class="modal-title">CAIXA-PRETA RECUPERADA</h2>
+          <p id="go-lore-note" class="modal-subtitle"></p>
 
           <div class="summary-grid">
             <div class="summary-cell">
@@ -424,7 +476,7 @@
               <span id="go-score" class="summary-value mono">0</span>
             </div>
             <div class="summary-cell">
-              <span class="record-label">ABATES</span>
+              <span class="record-label">ECOS</span>
               <span id="go-kills" class="summary-value mono">0</span>
             </div>
             <div class="summary-cell summary-cell-gold">
@@ -434,15 +486,15 @@
           </div>
 
           <p id="go-record-note" class="record-note hidden">
-            Novo recorde salvo!
+            Novo recorde salvo no Santuário!
           </p>
 
           <div class="modal-actions">
             <button id="btn-restart" class="btn-primary" type="button">
-              JOGAR NOVAMENTE
+              NOVO MERGULHO
             </button>
             <button id="btn-home" class="btn-secondary" type="button">
-              MENU PRINCIPAL
+              VOLTAR AO SANTUÁRIO
             </button>
           </div>
         </div>

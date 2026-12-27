@@ -1,5 +1,12 @@
+import { getAriaPortraitSvg } from '../art/ariaSvg.ts';
 import { getBossPortraitSvg } from '../art/spritesSvg.ts';
-import type { BossIntroInfo, HudSnapshot, TutorialPrompt } from '../engine/game.ts';
+import type {
+  AriaTransmissionPayload,
+  BossIntroInfo,
+  HudSnapshot,
+  LayerBannerPayload,
+  TutorialPrompt,
+} from '../engine/game.ts';
 import { formatTime } from '../engine/math.ts';
 
 const DASH_RING_CIRCUMFERENCE = 176;
@@ -23,7 +30,21 @@ export class HudController {
   private readonly bossHpFill = document.getElementById('boss-hp-fill')!;
   private readonly toastEl = document.getElementById('hud-toast')!;
 
+  private readonly ariaRadio = document.getElementById('aria-radio')!;
+  private readonly ariaRadioPortrait = document.getElementById('aria-radio-portrait')!;
+  private readonly ariaRadioText = document.getElementById('aria-radio-text')!;
+
+  private readonly layerBanner = document.getElementById('layer-banner')!;
+  private readonly layerBannerKicker = document.getElementById('layer-banner-kicker')!;
+  private readonly layerBannerName = document.getElementById('layer-banner-name')!;
+
+  private readonly neuralSyncBanner = document.getElementById('neural-sync-banner')!;
+  private readonly neuralSyncPortrait = document.getElementById('neural-sync-portrait')!;
+  private readonly neuralSyncText = document.getElementById('neural-sync-text')!;
+  private readonly neuralSyncFill = document.getElementById('neural-sync-fill')!;
+
   private readonly tutorialBanner = document.getElementById('tutorial-banner')!;
+  private readonly tutorialPortrait = document.getElementById('tutorial-aria-portrait')!;
   private readonly tutorialStep = document.getElementById('tutorial-step')!;
   private readonly tutorialText = document.getElementById('tutorial-text')!;
 
@@ -42,6 +63,8 @@ export class HudController {
   private readonly settingsMuteState = document.getElementById('settings-mute-state');
 
   private toastTimer: number | null = null;
+  private ariaTimer: number | null = null;
+  private layerTimer: number | null = null;
   private bossIntroTimer: number | null = null;
   private lastTimerText = '';
   private lastSectorText = '';
@@ -64,12 +87,71 @@ export class HudController {
     }
   }
 
+  public setNeuralSync(active: boolean, text?: string): void {
+    if (!active) {
+      this.neuralSyncBanner.classList.add('hidden');
+      this.neuralSyncFill.classList.remove('is-running');
+      return;
+    }
+    this.clearToast();
+    this.neuralSyncPortrait.innerHTML = getAriaPortraitSvg('calm');
+    if (text) this.neuralSyncText.textContent = text;
+    this.neuralSyncFill.classList.remove('is-running');
+    // Force reflow so the 2s CSS fill animation always restarts cleanly
+    void this.neuralSyncFill.offsetWidth;
+    this.neuralSyncFill.classList.add('is-running');
+    this.neuralSyncBanner.classList.remove('hidden');
+  }
+
+  public showAriaTransmission(payload: AriaTransmissionPayload | null): void {
+    if (this.ariaTimer !== null) {
+      window.clearTimeout(this.ariaTimer);
+      this.ariaTimer = null;
+    }
+    if (!payload) {
+      this.ariaRadio.classList.add('hidden');
+      return;
+    }
+    this.ariaRadio.classList.remove('mood-calm', 'mood-alert', 'mood-danger');
+    this.ariaRadio.classList.add(`mood-${payload.mood}`);
+    this.ariaRadioPortrait.innerHTML = getAriaPortraitSvg(payload.mood);
+    this.ariaRadioText.textContent = payload.text;
+    this.ariaRadio.classList.remove('hidden');
+
+    const duration = payload.durationMs ?? 4200;
+    this.ariaTimer = window.setTimeout(() => {
+      this.ariaRadio.classList.add('hidden');
+      this.ariaTimer = null;
+    }, duration);
+  }
+
+  public showLayerBanner(payload: LayerBannerPayload): void {
+    if (this.layerTimer !== null) {
+      window.clearTimeout(this.layerTimer);
+      this.layerTimer = null;
+    }
+    this.layerBannerKicker.textContent = payload.layerLabel;
+    this.layerBannerName.textContent = payload.name;
+    this.layerBannerName.style.color = payload.accent;
+    this.layerBanner.style.borderColor = payload.accent;
+    this.layerBanner.classList.remove('hidden');
+
+    this.layerTimer = window.setTimeout(() => {
+      this.layerBanner.classList.add('hidden');
+      this.layerTimer = null;
+    }, 2800);
+  }
+
   public setTutorialPrompt(prompt: TutorialPrompt | null): void {
     if (!prompt) {
       this.tutorialBanner.classList.add('hidden');
       return;
     }
-    this.tutorialStep.textContent = `PASSO ${prompt.step}/${prompt.total}`;
+    const mood = prompt.mood ?? 'calm';
+    this.tutorialBanner.classList.remove('mood-calm', 'mood-alert', 'mood-danger');
+    this.tutorialBanner.classList.add(`mood-${mood}`);
+    this.tutorialPortrait.innerHTML = getAriaPortraitSvg(mood);
+    this.tutorialStep.textContent = `CALIBRAÇÃO ${prompt.step}/${prompt.total}`;
     this.tutorialText.textContent = prompt.text;
     this.tutorialBanner.classList.remove('hidden');
   }
@@ -128,7 +210,7 @@ export class HudController {
 
     if (snapshot.frenzyRemaining > 0) {
       this.frenzyPill.classList.remove('hidden');
-      this.frenzyPill.textContent = `FRENESI 2X · ${snapshot.frenzyRemaining.toFixed(1)}s`;
+      this.frenzyPill.textContent = `SOBRECARGA 2X · ${snapshot.frenzyRemaining.toFixed(1)}s`;
     } else {
       this.frenzyPill.classList.add('hidden');
     }
@@ -144,7 +226,7 @@ export class HudController {
     const cooling = snapshot.dashCooldown > 0.05;
     this.dashBtn.classList.toggle('is-cooling', cooling);
     this.dashBtn.classList.toggle('is-highlighted', snapshot.dashHighlight);
-    this.dashLabel.textContent = cooling ? `${snapshot.dashCooldown.toFixed(1)}s` : 'DASH';
+    this.dashLabel.textContent = cooling ? `${snapshot.dashCooldown.toFixed(1)}s` : 'FASE';
 
     if (snapshot.boss) {
       this.bossBanner.classList.remove('hidden');
@@ -181,6 +263,11 @@ export class HudController {
       window.clearTimeout(this.bossIntroTimer);
       this.bossIntroTimer = null;
     }
+    if (this.layerTimer !== null) {
+      window.clearTimeout(this.layerTimer);
+      this.layerTimer = null;
+    }
+    this.layerBanner.classList.add('hidden');
   }
 
   public showToast(message: string): void {
@@ -193,5 +280,13 @@ export class HudController {
       this.toastEl.classList.add('hidden');
       this.toastTimer = null;
     }, 2600);
+  }
+
+  private clearToast(): void {
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.toastEl.classList.add('hidden');
   }
 }

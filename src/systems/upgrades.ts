@@ -202,9 +202,9 @@ export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
       name: 'Tempestade de Plasma',
       rarity: 'evolution',
       maxRank: 1,
-      synergyHint: 'EVOLUÇÃO: Prisma + Sobrecarga',
+      synergyHint: 'RESSONÂNCIA: Prisma + Sobrecarga',
       getDescription: () =>
-        'Transforma os tiros em rajada contínua e perfurante de plasma',
+        'Protótipo instável: rajada contínua e perfurante de plasma',
       apply: (p) => {
         p.evoPlasmaStorm = true;
         p.fireRate *= 1.48;
@@ -221,9 +221,9 @@ export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
       name: 'Vórtice Serrilhado',
       rarity: 'evolution',
       maxRank: 1,
-      synergyHint: 'EVOLUÇÃO: Lâminas + Vetor',
+      synergyHint: 'RESSONÂNCIA: Lâminas + Vetor',
       getDescription: () =>
-        'Serras gigantes permanentes deixam rastros de fogo no mapa',
+        'Protótipo instável: serras gigantes deixam rastro de plasma',
       apply: (p) => {
         p.evoSerratedVortex = true;
         p.orbitalCount = Math.max(p.orbitalCount, 5);
@@ -240,9 +240,9 @@ export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
       name: 'Juízo Elétrico',
       rarity: 'evolution',
       maxRank: 1,
-      synergyHint: 'EVOLUÇÃO: Raio + Lente Letal',
+      synergyHint: 'RESSONÂNCIA: Raio + Lente Letal',
       getDescription: () =>
-        'Trovões celestes caem em área causando dano crítico e stun',
+        'Protótipo instável: trovões celestes em área com crítico e stun',
       apply: (p) => {
         p.evoElectricJudgment = true;
         p.critChance = Math.min(0.9, p.critChance + 0.1);
@@ -258,9 +258,9 @@ export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
       name: 'Nova Sanguínea',
       rarity: 'evolution',
       maxRank: 1,
-      synergyHint: 'EVOLUÇÃO: Supernova + Égide',
+      synergyHint: 'RESSONÂNCIA: Supernova + Égide',
       getDescription: () =>
-        'Explosões colossais drenam vida dos inimigos atingidos',
+        'Protótipo instável: explosões que drenam energia dos Ecos',
       apply: (p) => {
         p.evoBloodNova = true;
         p.shieldMax = Math.max(p.shieldMax, 1);
@@ -277,8 +277,8 @@ export const OVERCLOCK_POOL: UpgradeDef[] = [
     name: 'Overclock Bélico',
     rarity: 'overclock',
     maxRank: 999,
-    synergyHint: 'NÍVEL INFINITO',
-    getDescription: () => '+18% dano global em todas as armas',
+    synergyHint: 'LIMITADOR DESATIVADO',
+    getDescription: () => '+18% potência nas armas autônomas da A.R.I.A.',
     apply: (p) => {
       p.baseDamage *= 1.18;
     },
@@ -288,8 +288,8 @@ export const OVERCLOCK_POOL: UpgradeDef[] = [
     name: 'Overclock de Ciclo',
     rarity: 'overclock',
     maxRank: 999,
-    synergyHint: 'NÍVEL INFINITO',
-    getDescription: () => '+15% cadência de tiro e -10% CD do Dash',
+    synergyHint: 'LIMITADOR DESATIVADO',
+    getDescription: () => '+15% cadência e -10% recarga do Salto de Fase',
     apply: (p) => {
       p.fireRate *= 1.15;
       p.dashMaxCooldown = Math.max(1.1, p.dashMaxCooldown * 0.9);
@@ -300,8 +300,8 @@ export const OVERCLOCK_POOL: UpgradeDef[] = [
     name: 'Sobrecarga Vital',
     rarity: 'overclock',
     maxRank: 999,
-    synergyHint: 'NÍVEL INFINITO',
-    getDescription: () => 'Cura 100% HP, restaura escudo e limpa projéteis',
+    synergyHint: 'LIMITADOR DESATIVADO',
+    getDescription: () => 'Restaura 100% do chassi, escudo e limpa rupturas',
     apply: (p, ctx) => {
       p.hp = p.maxHp;
       if (p.shieldMax > 0) p.shield = p.shieldMax;
@@ -313,8 +313,8 @@ export const OVERCLOCK_POOL: UpgradeDef[] = [
     name: 'Extração Quântica',
     rarity: 'overclock',
     maxRank: 999,
-    synergyHint: 'NÍVEL INFINITO',
-    getDescription: () => '+15 Fragmentos imediatos e +20% alcance do imã',
+    synergyHint: 'LIMITADOR DESATIVADO',
+    getDescription: () => '+15 Fragmentos de Núcleo e +20% alcance do coletor',
     apply: (p) => {
       p.runFragments += 15;
       p.pickupRadius = Math.min(380, p.pickupRadius * 1.2);

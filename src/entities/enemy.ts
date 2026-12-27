@@ -57,10 +57,10 @@ export interface Enemy {
 }
 
 const BOSS_META = [
-  { name: 'NÚCLEO ABISSAL', subtitle: 'Guardião da Fenda 01' },
-  { name: 'TITÃ DA FORJA', subtitle: 'Sentinela Solar 02' },
-  { name: 'ARQUITETO DO VÓRTICE', subtitle: 'Chefe Principal · Núcleo Omega' },
-  { name: 'EMISSÁRIO CORROMPIDO', subtitle: 'Ameaça do Modo Infinito' },
+  { name: 'ARCONTE-01', subtitle: 'O Vigia Quebrado' },
+  { name: 'HELIO-CORE', subtitle: 'A Forja Cega' },
+  { name: 'NÚCLEO DO VÓRTICE', subtitle: 'A Singularidade de Aethel' },
+  { name: 'ECO PRIMORDIAL', subtitle: 'Anomalia de Horizonte' },
 ];
 
 let nextEnemyId = 1;

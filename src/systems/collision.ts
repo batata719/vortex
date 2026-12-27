@@ -467,18 +467,18 @@ export function updateProjectilesAndCollisions(
             other.magnetized = true;
           }
         }
-        callbacks.onPowerupPickup('ÍMÃ GLOBAL ATIVADO!');
+        callbacks.onPowerupPickup('ÍMÃ QUÂNTICO ATIVADO!');
       } else if (item.kind === 'screen_bomb') {
         callbacks.onScreenBomb();
-        callbacks.onPowerupPickup('BOMBA LIMPA-TELA!');
+        callbacks.onPowerupPickup('PULSO DE EXPURGO!');
       } else if (item.kind === 'heal_core') {
         player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.45));
         spawnBurst(particles, player.x, player.y, '#22ffa8', 18, 60, 190);
-        callbacks.onPowerupPickup('CURA +45% HP!');
+        callbacks.onPowerupPickup('NANORREPARO +45% HP!');
       } else if (item.kind === 'frenzy') {
         player.frenzyTimer = 8;
         spawnBurst(particles, player.x, player.y, '#ffe066', 20, 70, 210);
-        callbacks.onPowerupPickup('FRENESI · DANO 2X (8s)!');
+        callbacks.onPowerupPickup('SOBRECARGA NEURAL · DANO 2X!');
       }
     }
   }

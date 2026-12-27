@@ -43,7 +43,7 @@ function bootstrap(): void {
       sound.unlock();
       storage.resetTutorial();
       sound.playSoftTap();
-      hud.showToast('Tutorial reativado! Toque em JOGAR.');
+      hud.showToast('Calibração reativada! Toque em JOGAR.');
     },
     onToggleMute: toggleMute,
     onBuyPermanentUpgrade: (id) => {
@@ -85,6 +85,8 @@ function bootstrap(): void {
       hud.setVisible(showHud, state === 'PLAYING');
       if (state === 'MENU' || state === 'GAME_OVER' || state === 'VICTORY') {
         hud.hideBossIntro();
+        hud.setNeuralSync(false);
+        hud.showAriaTransmission(null);
       }
       overlays.syncState(state, {
         reason: context?.reason,
@@ -93,6 +95,9 @@ function bootstrap(): void {
     },
     onHudUpdate: (snapshot) => hud.update(snapshot),
     onToast: (message) => hud.showToast(message),
+    onAriaTransmission: (payload) => hud.showAriaTransmission(payload),
+    onLayerBanner: (payload) => hud.showLayerBanner(payload),
+    onNeuralSync: (active, text) => hud.setNeuralSync(active, text),
     onBossIntro: (info) => hud.showBossIntro(info),
     onTutorialUpdate: (prompt) => hud.setTutorialPrompt(prompt),
     onOpenTip: (tip) => overlays.showTip(tip),
@@ -113,6 +118,9 @@ function bootstrap(): void {
     }
   });
   document.getElementById('btn-skip-tutorial')?.addEventListener('click', () => {
+    engine.skipTutorial();
+  });
+  document.getElementById('btn-skip-sync')?.addEventListener('click', () => {
     engine.skipTutorial();
   });
 

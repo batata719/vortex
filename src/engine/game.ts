@@ -1,3 +1,4 @@
+import type { AriaMood } from '../art/ariaSvg.ts';
 import { SpriteAtlas } from '../art/atlas.ts';
 import { BiomeRenderer } from '../art/biomes.ts';
 import type { SoundEngine } from '../audio/sound.ts';
@@ -22,6 +23,7 @@ import {
   type CollisionCallbacks,
 } from '../systems/collision.ts';
 import { WorldEventSystem, type EventCallbacks } from '../systems/events.ts';
+import { ARIA_LINES, BIOME_ARIA_LINES, getBossAriaLines } from '../systems/lore.ts';
 import { WaveSpawner } from '../systems/spawner.ts';
 import type { MetaStorage, TipId } from '../systems/storage.ts';
 import {
@@ -45,12 +47,18 @@ export type GameState =
   | 'VICTORY'
   | 'GAME_OVER';
 
-export type TrainingStep = 'none' | 'move_shoot' | 'collect_xp' | 'dash_dodge';
+export type TrainingStep =
+  | 'none'
+  | 'neural_sync'
+  | 'move_shoot'
+  | 'collect_xp'
+  | 'dash_dodge';
 
 export interface TutorialPrompt {
   step: number;
   total: number;
   text: string;
+  mood?: AriaMood;
 }
 
 export interface ContextualTipPayload {
@@ -58,6 +66,19 @@ export interface ContextualTipPayload {
   title: string;
   text: string;
   iconKey: 'crystal' | 'energy_zone' | 'evolution' | 'boss';
+  mood: AriaMood;
+}
+
+export interface AriaTransmissionPayload {
+  text: string;
+  mood: AriaMood;
+  durationMs?: number;
+}
+
+export interface LayerBannerPayload {
+  layerLabel: string;
+  name: string;
+  accent: string;
 }
 
 export interface HudSnapshot {
@@ -100,6 +121,9 @@ export interface GameHooks {
   onStateChange: (state: GameState, context?: { reason?: string }) => void;
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string) => void;
+  onAriaTransmission: (payload: AriaTransmissionPayload | null) => void;
+  onLayerBanner: (payload: LayerBannerPayload) => void;
+  onNeuralSync: (active: boolean, text?: string) => void;
   onBossIntro: (info: BossIntroInfo) => void;
   onTutorialUpdate: (prompt: TutorialPrompt | null) => void;
   onOpenTip: (tip: ContextualTipPayload) => void;
@@ -158,8 +182,9 @@ export class GameEngine {
   private mainBossDefeated = false;
   private bossesDefeatedInRun = 0;
 
-  // Interactive Mini-Training state
+  // Interactive Launch Calibration state
   private trainingStep: TrainingStep = 'none';
+  private neuralSyncTimer = 0;
   private trainingMovedDist = 0;
   private trainingHazard: TrainingHazard | null = null;
   private bossTipDelayTimer = 0;
@@ -223,20 +248,26 @@ export class GameEngine {
       onKillSound: () => this.sound.playEnemyKill(),
       onBossExplosion: (boss) => {
         this.bossesDefeatedInRun += 1;
+        this.storage.unlockArchive('log_arconte');
+        const bossLines = getBossAriaLines(boss.bossTier);
         this.sound.playBossExplosion();
+        this.sound.playAriaComms(bossLines.defeat.mood);
         if (boss.isMainBoss && !this.mainBossDefeated && !this.infiniteMode) {
           this.mainBossDefeated = true;
-          this.hooks.onToast('ARQUITETO DERROTADO!');
+          this.storage.unlockArchive('log_corrupted');
+          this.hooks.onToast('NÚCLEO DO VÓRTICE CONTIDO!');
+          this.hooks.onAriaTransmission({ ...bossLines.defeat, durationMs: 4600 });
           this.openVictoryScreen();
         } else {
-          this.hooks.onToast('CHEFE ELIMINADO · BAÚ LIBERADO!');
+          this.hooks.onToast('ECO CHEFE SILENCIADO · SUPRIMENTOS!');
+          this.hooks.onAriaTransmission({ ...bossLines.defeat, durationMs: 4200 });
         }
       },
       onXpPickup: () => this.sound.playXpPickup(),
       onFragmentPickup: () => this.sound.playFragmentPickup(),
       onChestPickup: () => {
         this.sound.playLevelUp();
-        this.hooks.onToast('BAÚ DO CHEFE COLETADO!');
+        this.hooks.onToast('PACOTE DE SUPRIMENTOS COLETADO!');
         this.pendingUpgradeQueue.push('chest');
       },
       onPowerupPickup: (label) => {
@@ -291,8 +322,16 @@ export class GameEngine {
       onEventAlert: (label) => {
         this.sound.playEventAlert();
         this.hooks.onToast(label);
+        if (label.includes('SINAL SINCRONIZADO')) {
+          this.storage.unlockArchive('log_capsules');
+          this.hooks.onAriaTransmission({ ...ARIA_LINES.beaconReady, durationMs: 4200 });
+          this.sound.playAriaComms(ARIA_LINES.beaconReady.mood);
+        }
       },
-      onPropBreak: () => this.sound.playPropBreak(),
+      onPropBreak: () => {
+        this.sound.playPropBreak();
+        this.storage.unlockArchive('log_capsules');
+      },
       onCameraShake: (intensity, duration) => this.camera.addShake(intensity, duration),
       onNovaSound: () => this.sound.playNova(),
     };
@@ -346,23 +385,25 @@ export class GameEngine {
       }
     }
 
-    // Complete Step 3 of interactive Mini-Training on Dash!
+    // Complete Step 3 of interactive Launch Calibration on Phase Jump!
     if (this.trainingStep === 'dash_dodge') {
-      this.finishTraining('Tudo pronto! Sobreviva.');
+      this.finishTraining('Calibração completa · Mergulho ativo!');
     }
   }
 
   public skipTutorial(): void {
     if (this.trainingStep === 'none') return;
     this.sound.playSoftTap();
-    this.finishTraining('Treino pulado · Boa caçada!');
+    this.finishTraining('Calibração pulada · Boa descida!');
   }
 
   private finishTraining(toastMessage: string): void {
     this.trainingStep = 'none';
+    this.neuralSyncTimer = 0;
     this.trainingHazard = null;
     this.trainingMovedDist = 0;
     this.storage.completeTutorial();
+    this.hooks.onNeuralSync(false);
     this.hooks.onTutorialUpdate(null);
 
     // Begin clean real match
@@ -375,7 +416,15 @@ export class GameEngine {
     this.spawner.reset();
     this.events.reset();
 
+    this.storage.unlockArchive('log_abyssal');
+    this.hooks.onLayerBanner({
+      layerLabel: BIOME_ARIA_LINES.abyssal.layerLabel,
+      name: 'SETOR ABISSAL',
+      accent: '#00f0ff',
+    });
+    this.hooks.onAriaTransmission({ ...ARIA_LINES.calibDone, durationMs: 4400 });
     this.sound.playEvolution();
+    this.sound.playAriaComms(ARIA_LINES.calibDone.mood);
     this.hooks.onToast(toastMessage);
     this.emitHud();
   }
@@ -468,9 +517,13 @@ export class GameEngine {
     this.mainBossDefeated = false;
     this.bossesDefeatedInRun = 0;
     this.bossTipDelayTimer = 0;
+    this.neuralSyncTimer = 0;
     this.trainingHazard = null;
     this.trainingMovedDist = 0;
     this.showcaseBossPending = this.showcaseMode;
+
+    this.hooks.onNeuralSync(false);
+    this.hooks.onAriaTransmission(null);
 
     const startStats = this.storage.getStartingStats();
     this.player.reset(startStats);
@@ -500,6 +553,14 @@ export class GameEngine {
     } else {
       this.trainingStep = 'none';
       this.hooks.onTutorialUpdate(null);
+      this.storage.unlockArchive('log_abyssal');
+      this.hooks.onLayerBanner({
+        layerLabel: BIOME_ARIA_LINES.abyssal.layerLabel,
+        name: 'SETOR ABISSAL',
+        accent: '#00f0ff',
+      });
+      this.hooks.onAriaTransmission({ ...BIOME_ARIA_LINES.abyssal.line, durationMs: 4400 });
+      this.sound.playAriaComms(BIOME_ARIA_LINES.abyssal.line.mood);
     }
 
     this.state = 'PLAYING';
@@ -513,14 +574,25 @@ export class GameEngine {
   }
 
   private beginTraining(): void {
-    this.trainingStep = 'move_shoot';
+    this.trainingStep = 'neural_sync';
+    this.neuralSyncTimer = 2.0;
     this.trainingMovedDist = 0;
     this.trainingHazard = null;
-    // Guarantee clean level-up from the 2 training drones' XP crystals
+    // Guarantee clean level-up from the 2 calibration drones' Estilhaços
     this.player.xp = 0;
     this.player.xpToNext = 18;
 
-    const d1 = createEnemy('swarmer', -120, -145, 1);
+    this.hooks.onTutorialUpdate(null);
+    this.hooks.onNeuralSync(true, ARIA_LINES.syncOpening.text);
+    this.sound.playAriaComms(ARIA_LINES.syncOpening.mood);
+  }
+
+  private spawnCalibrationDrones(): void {
+    this.trainingStep = 'move_shoot';
+    this.neuralSyncTimer = 0;
+    this.hooks.onNeuralSync(false);
+
+    const d1 = createEnemy('swarmer', this.player.x - 120, this.player.y - 145, 1);
     d1.speed = 38;
     d1.hp = 24;
     d1.maxHp = 24;
@@ -528,7 +600,7 @@ export class GameEngine {
     d1.xpValue = 12;
     d1.fragmentChance = 0.5;
 
-    const d2 = createEnemy('swarmer', 120, -145, 1);
+    const d2 = createEnemy('swarmer', this.player.x + 120, this.player.y - 145, 1);
     d2.speed = 38;
     d2.hp = 24;
     d2.maxHp = 24;
@@ -541,8 +613,10 @@ export class GameEngine {
     this.hooks.onTutorialUpdate({
       step: 1,
       total: 3,
-      text: 'Arraste em qualquer lugar para mover — sua nave atira sozinha.',
+      text: ARIA_LINES.calibStep1.text,
+      mood: ARIA_LINES.calibStep1.mood,
     });
+    this.sound.playAriaComms(ARIA_LINES.calibStep1.mood);
   }
 
   public enterInfiniteMode(): void {
@@ -559,6 +633,12 @@ export class GameEngine {
     this.lastTimestamp = performance.now();
     this.hooks.onStateChange(this.state);
     this.hooks.onToast('MODO INFINITO · CORRUPÇÃO NV 1');
+    this.hooks.onAriaTransmission({
+      text: 'Modo Infinito ativo. Os limitadores de segurança foram desligados!',
+      mood: 'alert',
+      durationMs: 4500,
+    });
+    this.sound.playAriaComms('alert');
     this.emitHud();
   }
 
@@ -567,7 +647,7 @@ export class GameEngine {
     this.returnToMenu();
   }
 
-  public pause(reason = 'Toque para retornar à arena'): void {
+  public pause(reason = 'Toque para retornar à anomalia'): void {
     if (this.state !== 'PLAYING') return;
     this.state = 'PAUSED';
     this.input.setEnabled(false);
@@ -588,7 +668,10 @@ export class GameEngine {
     this.sound.playSoftTap();
     this.state = 'MENU';
     this.trainingStep = 'none';
+    this.neuralSyncTimer = 0;
     this.trainingHazard = null;
+    this.hooks.onNeuralSync(false);
+    this.hooks.onAriaTransmission(null);
     this.hooks.onTutorialUpdate(null);
     this.input.setEnabled(false);
     this.enemies = [];
@@ -609,9 +692,12 @@ export class GameEngine {
 
     this.sound.unlock();
     if (def.rarity === 'evolution') {
+      this.storage.unlockArchive('log_resonance');
       this.sound.playEvolution();
       this.camera.addShake(11, 0.35);
-      this.hooks.onToast(`EVOLUÇÃO: ${def.name.toUpperCase()}!`);
+      this.hooks.onToast(`RESSONÂNCIA: ${def.name.toUpperCase()}!`);
+      this.hooks.onAriaTransmission({ ...ARIA_LINES.resonanceCreated, durationMs: 4600 });
+      this.sound.playAriaComms(ARIA_LINES.resonanceCreated.mood);
       this.rings.push({
         x: this.player.x,
         y: this.player.y,
@@ -622,6 +708,10 @@ export class GameEngine {
         maxLife: 0.5,
         lineWidth: 9,
       });
+    } else if (def.rarity === 'overclock') {
+      this.sound.playBuyUpgrade();
+      this.hooks.onAriaTransmission({ ...ARIA_LINES.overclockApplied, durationMs: 3800 });
+      this.sound.playAriaComms(ARIA_LINES.overclockApplied.mood);
     } else {
       this.sound.playBuyUpgrade();
     }
@@ -635,7 +725,7 @@ export class GameEngine {
       return;
     }
 
-    // Advance from Tutorial Level-Up (Step 2) straight into Dash Lesson (Step 3)
+    // Advance from Calibration Level-Up (Step 2) straight into Phase Jump Lesson (Step 3)
     if (this.trainingStep === 'collect_xp') {
       this.trainingStep = 'dash_dodge';
       this.player.dashCooldown = 0;
@@ -648,8 +738,10 @@ export class GameEngine {
       this.hooks.onTutorialUpdate({
         step: 3,
         total: 3,
-        text: 'Zona vermelha! Dê toque duplo ou toque em DASH para escapar.',
+        text: ARIA_LINES.calibStep3.text,
+        mood: ARIA_LINES.calibStep3.mood,
       });
+      this.sound.playAriaComms(ARIA_LINES.calibStep3.mood);
     }
 
     this.state = 'PLAYING';
@@ -686,6 +778,7 @@ export class GameEngine {
     if (this.storage.hasSeenTip(tip.id)) return;
     this.storage.markTipSeen(tip.id);
     this.sound.playTipChime();
+    this.sound.playAriaComms(tip.mood);
     this.state = 'TIP';
     this.input.setEnabled(false);
     this.hooks.onStateChange(this.state);
@@ -695,7 +788,7 @@ export class GameEngine {
   private checkContextualTips(dt: number): void {
     if (this.trainingStep !== 'none' || this.showcaseMode || this.state !== 'PLAYING') return;
 
-    // 1. Destructible Crystal/Capsule seen on screen
+    // 1. Destructible Lost Capsule/Crystal seen on screen
     if (!this.storage.hasSeenTip('destructible_prop') && this.events.props.length > 0) {
       const camX = this.camera.getOffsetX(this.viewport.width);
       const camY = this.camera.getOffsetY(this.viewport.height);
@@ -705,21 +798,23 @@ export class GameEngine {
       if (visibleProp) {
         this.openContextualTip({
           id: 'destructible_prop',
-          title: 'Cristal Destrutível',
-          text: 'Quebre cristais e cápsulas no mapa para ganhar itens especiais.',
+          title: 'Cápsula Perdida',
+          text: 'Expedições antigas deixaram módulos de emergência aqui. Quebre para coletar!',
           iconKey: 'crystal',
+          mood: 'calm',
         });
         return;
       }
     }
 
-    // 2. First Energy Zone
+    // 2. First Synchronization Beacon
     if (!this.storage.hasSeenTip('energy_zone') && this.events.energyZone) {
       this.openContextualTip({
         id: 'energy_zone',
-        title: 'Zona de Energia',
-        text: 'Fique dentro do círculo por 5s para carregar um baú de upgrade!',
+        title: 'Farol de Sincronização',
+        text: 'Mantenha a nave dentro do círculo por 5s para religar o sinal e liberar suprimentos.',
         iconKey: 'energy_zone',
+        mood: 'alert',
       });
       return;
     }
@@ -730,9 +825,10 @@ export class GameEngine {
       if (this.bossTipDelayTimer <= 0 && !this.storage.hasSeenTip('first_boss')) {
         this.openContextualTip({
           id: 'first_boss',
-          title: 'Chefe na Arena',
-          text: 'Desvie dos padrões vermelhos e use o Dash para atravessar ataques!',
+          title: 'Eco de Classe Chefe',
+          text: 'Cuidado com os padrões vermelhos! Use o Salto de Fase para atravessar o impacto.',
           iconKey: 'boss',
+          mood: 'danger',
         });
       }
     }
@@ -786,7 +882,10 @@ export class GameEngine {
     if (this.state === 'GAME_OVER') return;
     this.state = 'GAME_OVER';
     this.trainingStep = 'none';
+    this.neuralSyncTimer = 0;
     this.trainingHazard = null;
+    this.hooks.onNeuralSync(false);
+    this.hooks.onAriaTransmission(null);
     this.hooks.onTutorialUpdate(null);
     this.input.setEnabled(false);
     const summary = this.persistRun(false);
@@ -813,6 +912,22 @@ export class GameEngine {
   }
 
   private updatePlaying(realDt: number): void {
+    if (this.trainingStep === 'neural_sync') {
+      this.neuralSyncTimer -= realDt;
+      this.camera.update(
+        this.player.x,
+        this.player.y,
+        realDt,
+        this.viewport.width,
+        this.viewport.height,
+        realDt,
+      );
+      if (this.neuralSyncTimer <= 0) {
+        this.spawnCalibrationDrones();
+      }
+      return;
+    }
+
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= realDt;
       this.camera.update(
@@ -856,7 +971,18 @@ export class GameEngine {
 
     const biomeChange = this.biomes.update(this.elapsedSec, this.infiniteMode, dt);
     if (biomeChange && !isTraining) {
-      this.hooks.onToast(`BIOMA: ${biomeChange.name}`);
+      const bInfo = BIOME_ARIA_LINES[biomeChange.id];
+      if (biomeChange.id === 'solar') this.storage.unlockArchive('log_solar');
+      else if (biomeChange.id === 'corrupted') this.storage.unlockArchive('log_corrupted');
+      else this.storage.unlockArchive('log_abyssal');
+
+      this.hooks.onLayerBanner({
+        layerLabel: bInfo.layerLabel,
+        name: biomeChange.name,
+        accent: biomeChange.accent,
+      });
+      this.hooks.onAriaTransmission({ ...bInfo.line, durationMs: 4600 });
+      this.sound.playAriaComms(bInfo.line.mood);
     }
 
     const move = this.input.getMoveVector();
@@ -1002,8 +1128,10 @@ export class GameEngine {
         this.hooks.onTutorialUpdate({
           step: 2,
           total: 3,
-          text: 'Colete os cristais brilhantes para subir de nível.',
+          text: ARIA_LINES.calibStep2.text,
+          mood: ARIA_LINES.calibStep2.mood,
         });
+        this.sound.playAriaComms(ARIA_LINES.calibStep2.mood);
       }
     }
 
@@ -1059,13 +1187,16 @@ export class GameEngine {
   }
 
   private handleBossSpawned(boss: Enemy): void {
+    const lines = getBossAriaLines(boss.bossTier);
     this.sound.playBossSpawn();
+    this.sound.playAriaComms(lines.spawn.mood);
     this.camera.addShake(11, 0.4);
     this.hooks.onBossIntro({
       name: boss.name ?? 'CHEFE',
       subtitle: boss.subtitle ?? 'Ameaça Detectada',
       tier: boss.bossTier,
     });
+    this.hooks.onAriaTransmission({ ...lines.spawn, durationMs: 4800 });
     if (!this.showcaseMode && !this.storage.hasSeenTip('first_boss')) {
       this.bossTipDelayTimer = 2.4;
     }
@@ -1084,8 +1215,8 @@ export class GameEngine {
       elapsedSec: this.elapsedSec,
       kills: this.player.kills,
       runFragments: this.player.runFragments,
-      biomeName: this.trainingStep !== 'none' ? 'TREINO TÁTICO' : biome.name,
-      biomeAccent: this.trainingStep !== 'none' ? '#22ffa8' : biome.accent,
+      biomeName: this.trainingStep !== 'none' ? 'CALIBRAÇÃO' : biome.name,
+      biomeAccent: this.trainingStep !== 'none' ? '#00e8ff' : biome.accent,
       corruptionLevel: this.corruptionLevel,
       dashCooldown: this.player.dashCooldown,
       dashMaxCooldown: this.player.dashMaxCooldown,
@@ -1207,6 +1338,21 @@ export class GameEngine {
 
     if (this.player.hp > 0) {
       this.player.render(ctx, this.atlas);
+    }
+
+    if (this.trainingStep === 'neural_sync') {
+      const progress = clamp(1 - this.neuralSyncTimer / 2.0, 0, 1);
+      ctx.save();
+      for (let i = 0; i < 2; i++) {
+        const wave = (progress * 1.4 + i * 0.5) % 1;
+        const r = 24 + wave * 96;
+        ctx.strokeStyle = `rgba(0, 232, 255, ${(1 - wave) * 0.65})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(this.player.x, this.player.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     for (const p of this.projectiles) {

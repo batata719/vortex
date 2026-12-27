@@ -110,13 +110,13 @@ export class WorldEventSystem {
   public getActiveEventLabel(): string | null {
     if (this.energyZone) {
       const pct = Math.min(100, Math.round((this.energyZone.charge / this.energyZone.chargeRequired) * 100));
-      return `ZONA DE ENERGIA · ${pct}%`;
+      return `FAROL DE SINCRONIZAÇÃO · ${pct}%`;
     }
     if (this.meteorWavesLeft > 0 || this.meteors.length > 0) {
-      return 'CHUVA DE METEOROS';
+      return 'RUPTURA: CHUVA DE COLAPSO';
     }
     if (this.lasers.length > 0) {
-      return 'LASERS VARREDORES';
+      return 'RUPTURA: FEIXES DE COLAPSO';
     }
     return null;
   }
@@ -266,7 +266,7 @@ export class WorldEventSystem {
           // Massive arcane detonation + guaranteed Upgrade Chest!
           callbacks.onNovaSound();
           callbacks.onCameraShake(14, 0.36);
-          callbacks.onEventAlert('ZONA CARREGADA · BAÚ LIBERADO!');
+          callbacks.onEventAlert('SINAL SINCRONIZADO · SUPRIMENTOS LIBERADOS!');
           rings.push({
             x: ez.x,
             y: ez.y,
@@ -469,11 +469,11 @@ export class WorldEventSystem {
         life: 24,
         maxLife: 24,
       };
-      callbacks.onEventAlert('ZONA DE ENERGIA SURGIU · CARREGUE 5s!');
+      callbacks.onEventAlert('FAROL DE SINCRONIZAÇÃO ATIVO!');
     } else if (choice === 1) {
       this.meteorWavesLeft = 9;
       this.meteorSpawnTimer = 0.25;
-      callbacks.onEventAlert('CHUVA DE METEOROS · ATRAIA OS INIMIGOS!');
+      callbacks.onEventAlert('RUPTURA: CHUVA DE COLAPSO!');
     } else if (choice === 2) {
       // Sweeping twin plasma lasers
       const baseAngle = Math.random() * Math.PI * 2;
@@ -499,7 +499,7 @@ export class WorldEventSystem {
           damageTimer: 0.1,
         },
       );
-      callbacks.onEventAlert('LASERS VARREDORES ATIVADOS!');
+      callbacks.onEventAlert('RUPTURA: FEIXES DE COLAPSO!');
     } else {
       // Formation Swarm ring around the player forcing dash/positioning
       const count = 14;
@@ -517,7 +517,7 @@ export class WorldEventSystem {
           ),
         );
       }
-      callbacks.onEventAlert('CERCO EM FORMAÇÃO · USE O DASH!');
+      callbacks.onEventAlert('CONVERGÊNCIA DE ECOS · USE SALTO DE FASE!');
     }
   }
 
@@ -572,7 +572,7 @@ export class WorldEventSystem {
       ctx.font = '700 13px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pct > 0 ? `${Math.round(pct * 100)}%` : 'ZONA DE ENERGIA', 0, 0);
+      ctx.fillText(pct > 0 ? `${Math.round(pct * 100)}%` : 'FAROL', 0, 0);
       ctx.restore();
     }
 

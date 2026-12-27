@@ -192,7 +192,17 @@ button:focus-visible {
 
 .sanctuary-brand {
   text-align: center;
-  margin-top: 18px;
+  margin-top: 14px;
+}
+
+.sanctuary-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--accent-cyan);
+  opacity: 0.88;
+  margin-bottom: 4px;
 }
 
 .sanctuary-title {
@@ -208,14 +218,47 @@ button:focus-visible {
   flex: 1;
 }
 
+.home-aria-chip {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: rgba(7, 22, 36, 0.72);
+  border: 1px solid rgba(0, 232, 255, 0.34);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.home-aria-portrait {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.home-aria-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.home-aria-line {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cffaff;
+  letter-spacing: 0.02em;
+}
+
 .sanctuary-ship-status {
   align-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  margin-bottom: 16px;
-  padding: 10px 18px;
+  margin-bottom: 14px;
+  padding: 9px 18px;
   border-radius: 16px;
   background: rgba(12, 20, 34, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -314,9 +357,9 @@ button:focus-visible {
   z-index: 30;
   display: flex;
   align-items: flex-end;
-  background: rgba(3, 6, 12, 0.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(2, 5, 10, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   animation: fadeIn 180ms ease-out;
   touch-action: pan-y;
 }
@@ -330,9 +373,9 @@ button:focus-visible {
   gap: 12px;
   padding: 10px 16px calc(var(--safe-bottom) + 18px);
   border-radius: 24px 24px 0 0;
-  background: var(--glass-strong);
+  background: rgba(10, 16, 28, 0.98);
   border-top: 1px solid var(--hairline-strong);
-  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.78);
   animation: sheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1);
   -webkit-overflow-scrolling: touch;
 }
@@ -380,8 +423,8 @@ button:focus-visible {
 /* Codex Tabs & Cards */
 .codex-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
   padding: 4px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
@@ -390,9 +433,10 @@ button:focus-visible {
 .codex-tab {
   min-height: 36px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .codex-tab.is-active {
@@ -505,6 +549,94 @@ button:focus-visible {
   line-height: 1.25;
 }
 
+/* Codex Archives Tab */
+.archive-counter {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent-cyan);
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(0, 232, 255, 0.08);
+  border: 1px solid rgba(0, 232, 255, 0.24);
+}
+
+.archive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: rgba(12, 24, 38, 0.72);
+  border: 1px solid rgba(0, 232, 255, 0.28);
+}
+
+.archive-card.is-locked {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--hairline);
+  border-style: dashed;
+}
+
+.archive-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.archive-code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--accent-cyan);
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(0, 232, 255, 0.14);
+  flex-shrink: 0;
+}
+
+.archive-card.is-locked .archive-code {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.archive-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.archive-card.is-locked .archive-title {
+  color: var(--text-muted);
+}
+
+.archive-status {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.archive-status.is-open {
+  color: var(--accent-mint);
+}
+
+.archive-body {
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.archive-card.is-locked .archive-body {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 /* Settings list */
 .settings-list {
   display: flex;
@@ -549,7 +681,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 10px 6px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.045);
@@ -579,10 +711,17 @@ button:focus-visible {
   font-weight: 700;
 }
 
+.ship-origin {
+  font-size: 8.8px;
+  line-height: 1.24;
+  color: var(--text-muted);
+  min-height: 32px;
+}
+
 .ship-passive {
   font-size: 9.5px;
   line-height: 1.25;
-  color: var(--text-secondary);
+  color: var(--accent-mint);
   min-height: 24px;
 }
 
@@ -1026,28 +1165,219 @@ button:focus-visible {
   animation: fadeSlideIn 180ms ease-out;
 }
 
-/* Interactive Mini-Training Floating Banner */
+/* Non-blocking A.R.I.A. Radio Transmission Bar */
+.aria-radio {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 13px;
+  background: rgba(8, 18, 30, 0.86);
+  border: 1px solid rgba(0, 232, 255, 0.44);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+  animation: fadeSlideIn 200ms ease-out;
+}
+
+.aria-radio.mood-calm {
+  border-color: rgba(0, 232, 255, 0.48);
+}
+
+.aria-radio.mood-alert {
+  border-color: rgba(255, 184, 0, 0.56);
+  background: rgba(26, 20, 8, 0.88);
+}
+
+.aria-radio.mood-danger {
+  border-color: rgba(255, 30, 86, 0.68);
+  background: rgba(30, 8, 16, 0.9);
+}
+
+.aria-radio-portrait {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.aria-radio-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.aria-radio-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.aria-radio-label {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent-cyan);
+}
+
+.aria-radio.mood-alert .aria-radio-label {
+  color: var(--accent-gold-soft);
+}
+
+.aria-radio.mood-danger .aria-radio-label {
+  color: #ff6b91;
+}
+
+.aria-radio-text {
+  font-size: 11.5px;
+  line-height: 1.28;
+  color: var(--text-primary);
+}
+
+/* Non-blocking Biome Layer Banner */
+.layer-banner {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 22px;
+  border-radius: 14px;
+  background: rgba(6, 12, 22, 0.84);
+  border: 1.5px solid var(--accent-cyan);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.64);
+  pointer-events: none;
+  white-space: nowrap;
+  animation: fadeSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.layer-banner-kicker {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--text-secondary);
+}
+
+.layer-banner-name {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent-cyan);
+}
+
+/* 2s Neural Synchronization Intro Banner */
+.neural-sync-banner {
+  position: absolute;
+  top: calc(var(--safe-top) + 112px);
+  left: 14px;
+  right: 14px;
+  z-index: 16;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(8, 22, 36, 0.92);
+  border: 1px solid rgba(0, 232, 255, 0.56);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
+  animation: fadeSlideIn 220ms ease-out;
+}
+
+.neural-sync-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.neural-sync-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--accent-cyan);
+}
+
+.neural-sync-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.neural-sync-portrait {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.neural-sync-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.neural-sync-text {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.neural-sync-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.neural-sync-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-mint));
+}
+
+.neural-sync-fill.is-running {
+  animation: neuralSyncFill 2s linear forwards;
+}
+
+/* Interactive Calibration Floating Banner */
 .tutorial-banner {
   position: absolute;
   top: calc(var(--safe-top) + 104px);
   left: 14px;
   right: 14px;
   z-index: 14;
-  padding: 11px 13px;
+  padding: 10px 12px;
   border-radius: 15px;
-  background: rgba(12, 22, 38, 0.88);
-  border: 1px solid rgba(34, 255, 168, 0.48);
+  background: rgba(10, 22, 36, 0.9);
+  border: 1px solid rgba(0, 232, 255, 0.5);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   animation: fadeSlideIn 220ms ease-out;
 }
 
+.tutorial-banner.mood-danger {
+  background: rgba(30, 8, 16, 0.92);
+  border-color: rgba(255, 30, 86, 0.68);
+}
+
 .tutorial-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .tutorial-step {
@@ -1055,7 +1385,11 @@ button:focus-visible {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: var(--accent-mint);
+  color: var(--accent-cyan);
+}
+
+.tutorial-banner.mood-danger .tutorial-step {
+  color: #ff6b91;
 }
 
 .tutorial-skip-btn {
@@ -1067,16 +1401,34 @@ button:focus-visible {
   font-weight: 700;
 }
 
+.tutorial-body {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.tutorial-aria-portrait {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.tutorial-aria-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .tutorial-text {
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 12.5px;
+  line-height: 1.32;
   color: var(--text-primary);
 }
 
 /* Boss Portrait Slide-In Banner */
 .boss-intro-banner {
   position: absolute;
-  top: 22%;
+  bottom: calc(var(--safe-bottom) + 102px);
   left: 12px;
   right: 12px;
   z-index: 16;
@@ -1216,6 +1568,36 @@ button:focus-visible {
   align-items: center;
   text-align: center;
   gap: 10px;
+}
+
+.tip-aria-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 11px 4px 5px;
+  border-radius: 999px;
+  background: rgba(0, 232, 255, 0.1);
+  border: 1px solid rgba(0, 232, 255, 0.28);
+}
+
+.tip-aria-portrait {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.tip-aria-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tip-aria-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent-cyan);
 }
 
 .tip-icon {
@@ -1563,4 +1945,9 @@ button:focus-visible {
 @keyframes gentlePulse {
   0%, 100% { transform: scale(1); box-shadow: 0 10px 30px rgba(0, 232, 255, 0.28); }
   50% { transform: scale(1.022); box-shadow: 0 12px 38px rgba(34, 255, 168, 0.42); }
+}
+
+@keyframes neuralSyncFill {
+  from { width: 0%; }
+  to { width: 100%; }
 }

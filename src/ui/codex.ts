@@ -1,5 +1,7 @@
 import { getUpgradeIllustrationSvg } from '../art/cardsSvg.ts';
 import { SPRITE_SVGS } from '../art/spritesSvg.ts';
+import { ARCHIVE_LOGS } from '../systems/lore.ts';
+import type { MetaStorage } from '../systems/storage.ts';
 
 interface EvolutionRecipeView {
   primaryId: string;
@@ -46,7 +48,7 @@ const EVOLUTION_VIEW: EvolutionRecipeView[] = [
     partnerName: 'Égide',
     evoId: 'evo_blood_nova',
     evoName: 'Nova Sanguínea',
-    summary: 'Explosões colossais que drenam vida dos inimigos.',
+    summary: 'Explosões colossais que drenam vida dos Ecos.',
   },
 ];
 
@@ -71,39 +73,39 @@ interface CodexLegendItem {
 
 const WORLD_ITEMS: CodexLegendItem[] = [
   {
-    name: 'Cristal / Cápsula',
-    desc: 'Quebre no cenário para liberar itens especiais.',
+    name: 'Cápsula Perdida',
+    desc: 'Restos de expedições antigas. Quebre para resgatar um módulo.',
     svg: SPRITE_SVGS.prop_crystal,
   },
   {
-    name: 'Ímã Global',
-    desc: 'Puxa todo o XP e Fragmentos espalhados no mapa.',
+    name: 'Ímã Quântico',
+    desc: 'Atrai todos os Estilhaços de Dados e Fragmentos da área.',
     svg: SPRITE_SVGS.powerup_magnet,
   },
   {
-    name: 'Bomba Limpa-Tela',
-    desc: 'Remove projéteis inimigos e causa explosão massiva.',
+    name: 'Pulso de Expurgo',
+    desc: 'Neutraliza disparos inimigos e gera uma onda destrutiva.',
     svg: SPRITE_SVGS.powerup_bomb,
   },
   {
-    name: 'Núcleo de Cura',
-    desc: 'Recupera +45% da Vida Máxima imediatamente.',
+    name: 'Nanorreparo',
+    desc: 'Reconstrói imediatamente +45% da integridade do chassi.',
     svg: SPRITE_SVGS.powerup_heal,
   },
   {
-    name: 'Frenesi 2x',
-    desc: 'Dobra o dano de todas as armas por 8 segundos.',
+    name: 'Sobrecarga Neural',
+    desc: 'Dobra a potência de todas as armas por 8 segundos.',
     svg: SPRITE_SVGS.powerup_frenzy,
   },
   {
-    name: 'Zona de Energia',
-    desc: 'Fique dentro por 5s para gerar um Baú garantido.',
+    name: 'Farol de Sincronização',
+    desc: 'Permaneça por 5s no círculo para liberar suprimentos extras.',
     svg: ENERGY_ZONE_SVG,
     accent: '#22ffa8',
   },
   {
-    name: 'Perigos Vermelhos',
-    desc: 'Tiros, meteoros e lasers vermelhos sempre indicam perigo.',
+    name: 'Rupturas de Colapso',
+    desc: 'Disparos, chuvas e feixes vermelhos sempre indicam perigo.',
     svg: DANGER_SVG,
     accent: '#ff3b6b',
   },
@@ -170,6 +172,49 @@ export function renderCodexWorld(container: HTMLElement): void {
 
     row.append(art, copy);
     container.appendChild(row);
+  }
+}
+
+export function renderCodexArchives(container: HTMLElement, storage: MetaStorage): void {
+  container.innerHTML = '';
+  let unlockedCount = 0;
+  for (const log of ARCHIVE_LOGS) {
+    if (storage.isArchiveUnlocked(log.id)) unlockedCount += 1;
+  }
+
+  const counter = document.createElement('div');
+  counter.className = 'archive-counter';
+  counter.textContent = `ARQUIVOS RECUPERADOS: ${unlockedCount} / ${ARCHIVE_LOGS.length}`;
+  container.appendChild(counter);
+
+  for (const log of ARCHIVE_LOGS) {
+    const unlocked = storage.isArchiveUnlocked(log.id);
+    const card = document.createElement('article');
+    card.className = unlocked ? 'archive-card' : 'archive-card is-locked';
+
+    const head = document.createElement('div');
+    head.className = 'archive-head';
+
+    const code = document.createElement('span');
+    code.className = 'archive-code';
+    code.textContent = log.code;
+
+    const title = document.createElement('strong');
+    title.className = 'archive-title';
+    title.textContent = unlocked ? log.title : 'Registro Criptografado';
+
+    const status = document.createElement('span');
+    status.className = unlocked ? 'archive-status is-open' : 'archive-status';
+    status.textContent = unlocked ? 'ABERTO' : 'BLOQ.';
+
+    head.append(code, title, status);
+
+    const body = document.createElement('p');
+    body.className = 'archive-body';
+    body.textContent = unlocked ? log.body : `Para liberar: ${log.unlockHint}`;
+
+    card.append(head, body);
+    container.appendChild(card);
   }
 }
 

@@ -588,6 +588,31 @@ export class SoundEngine {
     });
   }
 
+  public playAriaComms(mood: 'calm' | 'alert' | 'danger'): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const freqs =
+      mood === 'danger'
+        ? [740, 587.33]
+        : mood === 'alert'
+          ? [659.25, 880]
+          : [523.25, 783.99];
+    freqs.forEach((f, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.068, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
   private playNoiseBurst(duration: number, cutoffHz: number, volume: number): void {
     const ctx = this.ready();
     if (!ctx || !this.masterGain || !this.noiseBuffer) return;

@@ -1,3 +1,5 @@
+import type { ArchiveId } from './lore.ts';
+
 export type PermanentUpgradeId =
   | 'maxHp'
   | 'damage'
@@ -11,6 +13,7 @@ export interface ShipDef {
   id: ShipId;
   name: string;
   tagline: string;
+  originText: string;
   unlockCost: number;
   startingWeapon: 'multishot' | 'lightning' | 'orbitals';
   hpBonus: number;
@@ -29,6 +32,7 @@ export const SHIP_DEFS: ShipDef[] = [
     id: 'vanguard',
     name: 'Vanguard',
     tagline: 'Prisma Múltiplo',
+    originText: 'Batedor padrão da Malha de Aethel, equilibrado para projeção remota.',
     unlockCost: 0,
     startingWeapon: 'multishot',
     hpBonus: 0,
@@ -45,6 +49,7 @@ export const SHIP_DEFS: ShipDef[] = [
     id: 'specter',
     name: 'Specter',
     tagline: 'Raio em Cadeia',
+    originText: 'Sonda furtiva de reconhecimento abissal com bobina de fase acelerada.',
     unlockCost: 65,
     startingWeapon: 'lightning',
     hpBonus: -10,
@@ -55,12 +60,13 @@ export const SHIP_DEFS: ShipDef[] = [
     dashCooldownMult: 0.8,
     startsWithShield: false,
     areaMult: 1.0,
-    passiveText: '+15% Crít · +14% Vel · -20% Dash',
+    passiveText: '+15% Crít · +14% Vel · -20% Fase',
   },
   {
     id: 'titan',
     name: 'Titan',
     tagline: 'Lâminas + Escudo',
+    originText: 'Chassi pesado de contenção construído para suportar forjas estelares.',
     unlockCost: 90,
     startingWeapon: 'orbitals',
     hpBonus: 35,
@@ -94,6 +100,7 @@ export interface MetaSaveData {
   bossesDefeated: number;
   tutorialCompleted: boolean;
   seenTips: Partial<Record<TipId, boolean>>;
+  unlockedArchives: ArchiveId[];
 }
 
 export interface PermanentUpgradeDef {
@@ -111,37 +118,37 @@ export const PERMANENT_UPGRADE_COSTS = [
 export const PERMANENT_UPGRADES: PermanentUpgradeDef[] = [
   {
     id: 'maxHp',
-    name: 'Vida Máxima',
+    name: 'Chassi Reforçado',
     unitLabel: '+20 HP',
-    perLevelDesc: 'Resistência inicial do casco',
+    perLevelDesc: 'Blindagem estrutural de projeção',
     maxLevel: 10,
   },
   {
     id: 'damage',
-    name: 'Dano Base',
+    name: 'Matriz Bélica',
     unitLabel: '+12%',
-    perLevelDesc: 'Amplifica todas as armas',
+    perLevelDesc: 'Potência do sistema da A.R.I.A.',
     maxLevel: 10,
   },
   {
     id: 'speed',
-    name: 'Velocidade',
+    name: 'Vetores de Evasão',
     unitLabel: '+6%',
-    perLevelDesc: 'Mobilidade e esquiva',
+    perLevelDesc: 'Resposta motora na turbulência',
     maxLevel: 10,
   },
   {
     id: 'xpGain',
-    name: 'Ganho de XP',
+    name: 'Coletor de Dados',
     unitLabel: '+12%',
-    perLevelDesc: 'Evoluções mais rápidas',
+    perLevelDesc: 'Absorve mais Estilhaços de Dados',
     maxLevel: 10,
   },
   {
     id: 'dashCooldown',
-    name: 'Reator de Fase',
+    name: 'Bobina de Fase',
     unitLabel: '-7% CD',
-    perLevelDesc: 'Recarga menor do Dash/EMP',
+    perLevelDesc: 'Recarga menor do Salto de Fase',
     maxLevel: 10,
   },
 ];
@@ -168,6 +175,7 @@ function createDefaultSave(): MetaSaveData {
     bossesDefeated: 0,
     tutorialCompleted: false,
     seenTips: {},
+    unlockedArchives: ['log_sanctuary'],
   };
 }
 
@@ -222,6 +230,34 @@ export class MetaStorage {
         }
       }
 
+      const validArchives: ArchiveId[] = [
+        'log_sanctuary',
+        'log_abyssal',
+        'log_capsules',
+        'log_arconte',
+        'log_solar',
+        'log_resonance',
+        'log_hangar',
+        'log_corrupted',
+      ];
+      const unlockedArchives: ArchiveId[] = Array.isArray(parsed.unlockedArchives)
+        ? parsed.unlockedArchives.filter((a): a is ArchiveId =>
+            validArchives.includes(a as ArchiveId),
+          )
+        : [];
+      const addArch = (id: ArchiveId): void => {
+        if (!unlockedArchives.includes(id)) unlockedArchives.push(id);
+      };
+      addArch('log_sanctuary');
+      if (bestTimeSec > 0 || bestKills > 0) addArch('log_abyssal');
+      if (bestTimeSec >= 120) addArch('log_solar');
+      if (bestTimeSec >= 240) addArch('log_corrupted');
+      const bossesDefeated = Number.isFinite(parsed.bossesDefeated)
+        ? Math.max(0, Math.floor(parsed.bossesDefeated!))
+        : 0;
+      if (bossesDefeated >= 1) addArch('log_arconte');
+      if (unlocked.length > 1) addArch('log_hangar');
+
       return {
         fragments: Number.isFinite(parsed.fragments) ? Math.max(0, Math.floor(parsed.fragments!)) : 0,
         bestTimeSec,
@@ -242,11 +278,10 @@ export class MetaStorage {
         ascensionLevel: Number.isFinite(parsed.ascensionLevel)
           ? Math.max(0, Math.floor(parsed.ascensionLevel!))
           : 0,
-        bossesDefeated: Number.isFinite(parsed.bossesDefeated)
-          ? Math.max(0, Math.floor(parsed.bossesDefeated!))
-          : 0,
+        bossesDefeated,
         tutorialCompleted,
         seenTips,
+        unlockedArchives,
       };
     } catch {
       return createDefaultSave();
@@ -330,6 +365,17 @@ export class MetaStorage {
     return this.data.unlockedShips.includes(id);
   }
 
+  public isArchiveUnlocked(id: ArchiveId): boolean {
+    return this.data.unlockedArchives.includes(id);
+  }
+
+  public unlockArchive(id: ArchiveId): boolean {
+    if (this.data.unlockedArchives.includes(id)) return false;
+    this.data.unlockedArchives.push(id);
+    this.save();
+    return true;
+  }
+
   public selectOrBuyShip(id: ShipId): { changed: boolean; bought: boolean } {
     if (this.isShipUnlocked(id)) {
       if (this.data.selectedShip === id) return { changed: false, bought: false };
@@ -342,6 +388,9 @@ export class MetaStorage {
     this.data.fragments -= def.unlockCost;
     this.data.unlockedShips.push(id);
     this.data.selectedShip = id;
+    if (!this.data.unlockedArchives.includes('log_hangar')) {
+      this.data.unlockedArchives.push('log_hangar');
+    }
     this.save();
     return { changed: true, bought: true };
   }

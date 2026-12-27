@@ -18,7 +18,7 @@ export default defineConfig({
         name: 'VORTEX — Arcade Roguelite',
         short_name: 'VORTEX',
         description:
-          'Arcade Roguelite ilustrado de 1 dedo com treino interativo, evoluções de armas e naves desbloqueáveis.',
+          'Arcade Roguelite ilustrado de 1 dedo com A.R.I.A., história da Malha de Aethel, Ressonância Crítica e Arquivos desbloqueáveis.',
         theme_color: '#070c18',
         background_color: '#070c18',
         display: 'standalone',
@@ -54,7 +54,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'vortex-pwa-v2.1.0',
+        cacheId: 'vortex-pwa-v2.2.0',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
